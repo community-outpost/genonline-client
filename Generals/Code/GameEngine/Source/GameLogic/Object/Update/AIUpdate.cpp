@@ -493,6 +493,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		return;
 	}
 	m_waitingForPath = TRUE;
+#if RETAIL_COMPATIBLE_CRC
 #if defined(GENONLINE)
 	// GenOnline @bugfix arcticdolphin 09/12/2026 The repath throttle is authored in base frames.
 	if (m_pathTimestamp > TheGameLogic->getFrame()-ConvertBaseFramesToFrames(3)) {
@@ -514,6 +515,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal )
 		}
 		return;
 	}
+#endif
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 
 }
@@ -531,6 +533,7 @@ void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* vic
 	m_isApproachPath = FALSE;
 	m_isSafePath = FALSE;
 	m_waitingForPath = TRUE;
+#if RETAIL_COMPATIBLE_CRC
 #if defined(GENONLINE)
 	if (m_pathTimestamp > TheGameLogic->getFrame()-ConvertBaseFramesToFrames(3)) {
 #else
@@ -541,6 +544,7 @@ void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* vic
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
+#endif
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -558,6 +562,7 @@ void AIUpdateInterface::requestApproachPath( Coord3D *destination )
 	m_isApproachPath = TRUE;
 	m_isSafePath = FALSE;
 	m_waitingForPath = TRUE;
+#if RETAIL_COMPATIBLE_CRC
 #if defined(GENONLINE)
 	if (m_pathTimestamp > TheGameLogic->getFrame()-ConvertBaseFramesToFrames(3)) {
 #else
@@ -568,6 +573,7 @@ void AIUpdateInterface::requestApproachPath( Coord3D *destination )
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
+#endif
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -586,6 +592,7 @@ void AIUpdateInterface::requestSafePath( ObjectID repulsor )
 	m_isApproachPath = FALSE;
 	m_isSafePath = TRUE;
 	m_waitingForPath = TRUE;
+#if RETAIL_COMPATIBLE_CRC
 #if defined(GENONLINE)
 	if (m_pathTimestamp > TheGameLogic->getFrame()-ConvertBaseFramesToFrames(3)) {
 #else
@@ -596,6 +603,7 @@ void AIUpdateInterface::requestSafePath( ObjectID repulsor )
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
+#endif
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
