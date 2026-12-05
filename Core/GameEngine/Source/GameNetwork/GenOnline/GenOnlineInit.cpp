@@ -43,11 +43,13 @@
 #include <random>
 #include <algorithm>
 
+#if !defined(GGC_RENDER_BACKEND_BGFX)
 extern "C"
 {
 	__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 	__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
+#endif
 
 GenOnlineServicesManager* GenOnlineServicesManager::m_pOnlineServicesManager = nullptr;
 std::recursive_mutex GenOnlineServicesManager::m_singletonMutex;
