@@ -27,8 +27,8 @@ Color GenOnlineKitTextColor(Bool lit);
 // Plays the click of the layout push buttons for a custom drawn control the player presses.
 void GenOnlinePlayKitClick();
 
-// Makes a text entry a search field: the hint shows while it is empty, and a clear button at its right end empties it and
-// sends GEM_UPDATE_TEXT to its owner, as typing does, so the owner filters again. The hint is kept as the window text.
+// Makes a text entry a search field: the hint shows while the field is empty. The clear button at the right end of a filled
+// field comes from the text entry itself. The hint is kept as the window text.
 void GenOnlineMakeKitSearchField(GameWindow *entry, const UnicodeString &hint);
 
 // Gives a text entry created with WIN_STATUS_IMAGE the field art of the layout text entries.
