@@ -133,6 +133,50 @@ static Real theLightYOffset = 0.07f;
 static Int theFlashCount = 0;
 #endif
 
+static RectClass makeAtlasSafeUVRect(const Image *image)
+{
+	const Region2D *uv = image->getUV();
+	RectClass uvRect(uv->lo.x, uv->lo.y, uv->hi.x, uv->hi.y);
+
+	if (!Renderer::Has_Shader_Pipeline())
+	{
+		return uvRect;
+	}
+
+	if (BitIsSet(image->getStatus(), IMAGE_STATUS_RAW_TEXTURE))
+	{
+		return uvRect;
+	}
+
+	const ICoord2D *textureSize = image->getTextureSize();
+	if (textureSize == nullptr || textureSize->x <= 0 || textureSize->y <= 0)
+	{
+		return uvRect;
+	}
+
+	const bool isAtlasSubRect =
+		uvRect.Left > 0.0f || uvRect.Top > 0.0f ||
+		uvRect.Right < 1.0f || uvRect.Bottom < 1.0f;
+	if (!isAtlasSubRect)
+	{
+		return uvRect;
+	}
+
+	const float halfU = 0.5f / static_cast<float>(textureSize->x);
+	const float halfV = 0.5f / static_cast<float>(textureSize->y);
+	if (uvRect.Width() > halfU * 2.0f)
+	{
+		uvRect.Left += halfU;
+		uvRect.Right -= halfU;
+	}
+	if (uvRect.Height() > halfV * 2.0f)
+	{
+		uvRect.Top += halfV;
+		uvRect.Bottom -= halfV;
+	}
+	return uvRect;
+}
+
 //*****************************************************************************************
 //*****************************************************************************************
 //**** Start Statistical Dump *************************************************************
@@ -643,7 +687,7 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 	const UnsignedInt oldHeight = getHeight();
 	const UnsignedInt oldBitDepth = getBitDepth();
 	const Bool oldWindowed = getWindowed();
-#if defined(GENONLINE)
+#if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
 	// GenOnline @feature arcticdolphin 01/12/2026 The fullscreen mode of settings.client.json comes with every mode change, so it can change while running.
 	const bool oldBorderless = DX8Wrapper::Is_GenOnline_Borderless();
 	DX8Wrapper::Set_GenOnline_Borderless(GenOnlineServicesManager::Settings.Render_UseBorderless());
@@ -677,7 +721,7 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 	}
 
 	//set back to the original mode.
-#if defined(GENONLINE)
+#if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
 	DX8Wrapper::Set_GenOnline_Borderless(oldBorderless);
 #endif
 	WW3D::Set_Device_Resolution(oldWidth, oldHeight, oldBitDepth, oldWindowed, true);
@@ -937,7 +981,7 @@ void W3DDisplay::init()
 		{
 			SortingRendererClass::SetMinVertexBufferSize(1);
 		}
-#if defined(GENONLINE)
+#if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
 		// GenOnline @feature arcticdolphin 02/12/2026 Render backend lines go to the release log, so a tester log shows device and texture failures.
 		DX8Wrapper::Set_GenOnline_Log(genOnlineRenderLog);
 		// GenOnline @feature arcticdolphin 22/11/2026 The render settings of settings.client.json pick the Direct3D backend before it starts.
@@ -960,7 +1004,7 @@ void W3DDisplay::init()
 		WW3D::Set_Collision_Box_Display_Mask(0x00);	///<set to 0xff to make collision boxes visible
 		WW3D::Enable_Static_Sort_Lists(true);
 		WW3D::Set_Thumbnail_Enabled(false);
-		WW3D::Set_Screen_UV_Bias( TRUE );  ///< this makes text look good :)
+		WW3D::Set_Screen_UV_Bias( Renderer::Has_Shader_Pipeline() ? FALSE : TRUE );  ///< this makes text look good :)
 
 		setWindowed( TheGlobalData->m_windowed );
 
@@ -2097,7 +2141,7 @@ void W3DDisplay::update()
 	WW3D::Sync(TheGameLogic->hasUpdated());
 
 	// update all views of the world - recomputes data which will affect drawing
-	if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) == D3D_OK)
+	if (Renderer::Is_Device_Ready())
 	{
 		// Checking if we have the device before updating views because the heightmap crashes otherwise while
 		// trying to refresh the visible terrain geometry.
@@ -2298,7 +2342,7 @@ AGAIN:
 
 	do {
 
-		if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) == D3D_OK)
+		if (Renderer::Is_Device_Ready())
 		{
 			// TheSuperHackers @info The views are updated in W3DDisplay::update, except in the repeated passes
 			// of this loop, which keep moving the camera while the time is frozen for a camera movement.
@@ -3141,8 +3185,6 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 	// but it not derived on the W3DDisplay
 	// !!
 
-	const Region2D *uv = image->getUV();
-
 	TextureClass *tex = nullptr;
 	if (BitIsSet(image->getStatus(), IMAGE_STATUS_RAW_TEXTURE))
 		tex = (TextureClass *)(image->getRawTextureData());
@@ -3153,7 +3195,7 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 	setup2DRenderState(tex, mode, grayscale);
 
 	RectClass screen_rect(startX,startY,endX,endY);
-	RectClass uv_rect(uv->lo.x,uv->lo.y,uv->hi.x,uv->hi.y);
+	RectClass uv_rect = makeAtlasSafeUVRect(image);
 
 #if defined(GENONLINE)
 	const Bool rotated = BitIsSet( image->getStatus(), IMAGE_STATUS_ROTATED_90_CLOCKWISE );
@@ -3323,26 +3365,26 @@ VideoBuffer*	W3DDisplay::createVideoBuffer()
 
 	WW3DFormat displayFormat = Renderer::Get_Back_Buffer_Format();
 
-	if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( displayFormat ))
+	if ( Renderer::Supports_Texture_Format( displayFormat ))
 	{
 		format = W3DVideoBuffer::W3DFormatToType( displayFormat );
 	}
 
 	if ( format == VideoBuffer::TYPE_UNKNOWN )
 	{
-		if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_X8R8G8B8 ))
+		if ( Renderer::Supports_Texture_Format( WW3D_FORMAT_X8R8G8B8 ))
 		{
 			format = VideoBuffer::TYPE_X8R8G8B8;
 		}
-		else if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_R8G8B8 ))
+		else if ( Renderer::Supports_Texture_Format( WW3D_FORMAT_R8G8B8 ))
 		{
 			format = VideoBuffer::TYPE_R8G8B8;
 		}
-		else if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_R5G6B5 ))
+		else if ( Renderer::Supports_Texture_Format( WW3D_FORMAT_R5G6B5 ))
 		{
 			format = VideoBuffer::TYPE_R5G6B5;
 		}
-		else if ( DX8Wrapper::Get_Current_Caps()->Support_Texture_Format( WW3D_FORMAT_X1R5G5B5 ))
+		else if ( Renderer::Supports_Texture_Format( WW3D_FORMAT_X1R5G5B5 ))
 		{
 			format = VideoBuffer::TYPE_X1R5G5B5;
 		}
