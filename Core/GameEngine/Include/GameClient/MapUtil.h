@@ -164,7 +164,7 @@ public:
 
 	const MapMetaData *findMap(AsciiString mapName);
 #if defined(GENONLINE) && !defined(_WIN32)
-	// GenOnline @bugfix bobtista 07/12/2026 Map names from the network and from Windows paths use backslashes, so every lookup converts them to the separator of the cache keys.
+	// GenOnline @bugfix bobtista 07/12/2026 Cache keys and map names can use either separator off Windows, so a lookup that misses tries the name with the other separator.
 	iterator find(const AsciiString& mapName);
 #endif
 

@@ -1379,11 +1379,26 @@ Bool isOfficialMap( AsciiString mapName )
 #if defined(GENONLINE) && !defined(_WIN32)
 MapCache::iterator MapCache::find(const AsciiString& mapName)
 {
-	std::string normalized(mapName.str());
-	std::replace(normalized.begin(), normalized.end(), '\\', '/');
-	AsciiString key;
-	key.set(normalized.c_str());
-	return std::map<AsciiString, MapMetaData>::find(key);
+	typedef std::map<AsciiString, MapMetaData> Base;
+	Base::iterator it = Base::find(mapName);
+	if (it != end())
+	{
+		return it;
+	}
+	const char separators[2][2] = { { '\\', '/' }, { '/', '\\' } };
+	for (Int i = 0; i < 2; ++i)
+	{
+		std::string converted(mapName.str());
+		std::replace(converted.begin(), converted.end(), separators[i][0], separators[i][1]);
+		AsciiString key;
+		key.set(converted.c_str());
+		it = Base::find(key);
+		if (it != end())
+		{
+			return it;
+		}
+	}
+	return end();
 }
 #endif
 
