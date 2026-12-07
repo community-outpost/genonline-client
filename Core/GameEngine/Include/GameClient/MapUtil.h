@@ -163,6 +163,10 @@ public:
 	AsciiString getMapExtension() const;
 
 	const MapMetaData *findMap(AsciiString mapName);
+#if defined(GENONLINE) && !defined(_WIN32)
+	// GenOnline @bugfix bobtista 07/12/2026 Map names from the network and from Windows paths use backslashes, so every lookup converts them to the separator of the cache keys.
+	iterator find(const AsciiString& mapName);
+#endif
 
 	// allow us to create a set of shippable maps to be in mapcache.ini.  For use with -buildMapCache.
 	void addShippingMap(AsciiString mapName) { mapName.toLower(); m_allowedMaps.insert(mapName); }
