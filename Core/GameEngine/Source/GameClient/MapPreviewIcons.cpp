@@ -336,7 +336,7 @@ AsciiString resolveMapPreviewCategory( const AsciiString &templateName, const Th
 		if (ruleMatches(s_rules[i], templateName, thingTemplate))
 			category = s_rules[i].m_category;
 	}
-	return category;
+	return AsciiString(category.str());
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -126,7 +126,7 @@ static UnsignedInt calcCRC( AsciiString fname )
 static void addTypedObject(const ThingTemplate *thingTemplate, const Coord3D &loc, Bool isTech)
 {
 	MapTypedObject obj;
-	obj.m_templateName = thingTemplate->getName();
+	obj.m_templateName.set(thingTemplate->getName().str());
 	obj.m_category = resolveMapPreviewCategory(obj.m_templateName, thingTemplate);
 	obj.m_isTech = isTech;
 	obj.m_pos = loc;
