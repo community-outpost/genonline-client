@@ -332,7 +332,7 @@ Particle::Particle( ParticleSystem *system, const ParticleInfo *info )
 	m_createTimestamp = TheGameLogic->getFrame();
 #else
 #if defined(GENONLINE)
-	m_createTimestamp = TheGameClient->getFrameLegacy();
+	m_createTimestamp = TheGameLogic->getFrameLegacy();
 #else
 	m_createTimestamp = TheGameClient->getFrame();
 #endif
@@ -710,7 +710,9 @@ UnsignedInt Particle::getElapsedFrames() const
 	return TheGameLogic->getFrame() - m_createTimestamp;
 #else
 #if defined(GENONLINE)
-	return TheGameClient->getFrameLegacy() - m_createTimestamp;
+	// GenOnline @bugfix hotowahid 10/12/2026 Count the age in base frames of the logic clock, the clock that steps the particles.
+	// The wall clock fell behind the steps in a fast forwarded replay, so the key frames stalled and colors ran to black or white.
+	return TheGameLogic->getFrameLegacy() - m_createTimestamp;
 #else
 	return TheGameClient->getFrame() - m_createTimestamp;
 #endif
@@ -1354,7 +1356,7 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_startTimestamp = TheGameLogic->getFrame();
 #else
 #if defined(GENONLINE)
-	m_startTimestamp = TheGameClient->getFrameLegacy();
+	m_startTimestamp = TheGameLogic->getFrameLegacy();
 #else
 	m_startTimestamp = TheGameClient->getFrame();
 #endif
@@ -2196,7 +2198,7 @@ Bool ParticleSystem::update( Int localPlayerIndex  )
 			m_startTimestamp = TheGameLogic->getFrame();
 #else
 #if defined(GENONLINE)
-			m_startTimestamp = TheGameClient->getFrameLegacy();
+			m_startTimestamp = TheGameLogic->getFrameLegacy();
 #else
 			m_startTimestamp = TheGameClient->getFrame();
 #endif
