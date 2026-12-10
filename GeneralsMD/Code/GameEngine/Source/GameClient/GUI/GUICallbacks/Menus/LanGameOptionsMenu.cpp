@@ -59,6 +59,7 @@
 #include "Common/MultiplayerSettings.h"
 #include "GameClient/GameText.h"
 #include "GameNetwork/GUIUtil.h"
+#include "GameNetwork/RandomAssign.h"
 #if defined(GENONLINE)
 #include "Common/LocalApiLobby.h"
 #endif
@@ -132,6 +133,11 @@ static NameKeyType windowMapID = NAMEKEY_INVALID;
 static GameWindow *parentLanGameOptions = nullptr;
 static GameWindow *buttonBack = nullptr;
 static GameWindow *buttonStart = nullptr;
+// How many times the host rolled /randomize in this
+// lobby; announced with every roll so re-rolling is visible to everyone present.
+static Int s_randomizeCount = 0;
+// Cleared while the match start is under way, like the start button.
+static Bool s_randomizeAllowed = TRUE;
 static GameWindow *buttonSelectMap = nullptr;
 static GameWindow *buttonChat = nullptr;
 static GameWindow *textEntryChat = nullptr;
@@ -418,6 +424,7 @@ void LANEnableStartButton(Bool enabled)
 {
 	buttonStart->winEnable(enabled);
 	buttonSelectMap->winEnable(enabled);
+	s_randomizeAllowed = enabled; // no roll while the match start is under way
 }
 
 static void handleColorSelection(int index)
@@ -455,6 +462,8 @@ static void handleColorSelection(int index)
 		}
 
 		slot->setColor(color);
+		if (slot->isLocalPlayer())
+			TheLAN->SetLocalPickedColor(color);
 
 		if (myGame->amIHost())
 		{
@@ -494,6 +503,8 @@ static void handlePlayerTemplateSelection(int index)
 
 		Int oldTemplate = slot->getPlayerTemplate();
 		slot->setPlayerTemplate(playerTemplate);
+		if (slot->isLocalPlayer())
+			TheLAN->SetLocalPickedPlayerTemplate(playerTemplate);
 
 		if (oldTemplate == PLAYERTEMPLATE_OBSERVER)
 		{
@@ -851,15 +862,51 @@ void DeinitLanGameGadgets()
 //-------------------------------------------------------------------------------------------------
 /** Initialize the Lan Game Options Menu */
 //-------------------------------------------------------------------------------------------------
+// /randomize: the host resolves every slot left on Random, broadcasts the new options and tells the room.
+// Returns TRUE when the line was the command, so it is not sent as chat.
+static Bool handleLanRandomizeCommand( const UnicodeString& text )
+{
+	if (text.compareNoCase(L"/randomize") != 0)
+		return FALSE;
+	if (!TheLAN->AmIHost())
+	{
+		GadgetListBoxAddEntryText(listboxChatWindowLanGame, UnicodeString(L"Randomize: Only the host can roll."), chatSystemColor, -1, 0);
+		return TRUE;
+	}
+	if (!s_randomizeAllowed)
+	{
+		GadgetListBoxAddEntryText(listboxChatWindowLanGame, UnicodeString(L"Randomize: Not now, the match is starting."), chatSystemColor, -1, 0);
+		return TRUE;
+	}
+	std::vector<RandomSlotAssignment> changes;
+	performRandomAssign(TheLAN->GetMyGame(), changes);
+	if (changes.empty())
+	{
+		TheLAN->RequestChat(TheGameText->FETCH_OR_SUBSTITUTE("GUI:RandomizeNothingToDo", L"Randomize: every slot already has a faction, color and start position"), LANAPIInterface::LANCHAT_SYSTEM);
+		return TRUE;
+	}
+	TheLAN->GetMyGame()->resetAccepted(); // settings changed, so everyone accepts again
+	TheLAN->RequestGameOptions(GenerateGameOptionsString(), true);
+	lanUpdateSlotList();
+
+	++s_randomizeCount;
+	UnicodeString strInform;
+	strInform.format(TheGameText->FETCH_OR_SUBSTITUTE("GUI:HostRandomizedSlots", L"Randomize: the host resolved the random factions, colors and start positions (roll %d)"), s_randomizeCount);
+	TheLAN->RequestChat(strInform, LANAPIInterface::LANCHAT_SYSTEM);
+	return TRUE;
+}
+
 #if defined(GENONLINE)
 static Bool s_lanGameOptionsMenuOpen = FALSE;
 
-// The LAN game setup has no commands, so a trimmed non-empty line is sent.
+// The only LAN game setup command is /randomize; any other trimmed non-empty line is sent.
 Bool LanGameOptionsMenuSubmitChatLine( UnicodeString text )
 {
 	text.trim();
 	if (!s_lanGameOptionsMenuOpen || TheLAN == nullptr || text.isEmpty())
 		return FALSE;
+	if (handleLanRandomizeCommand(text))
+		return TRUE;
 
 	TheLAN->RequestChat(text, LANAPIInterface::LANCHAT_NORMAL);
 	return TRUE;
@@ -868,6 +915,14 @@ Bool LanGameOptionsMenuSubmitChatLine( UnicodeString text )
 #endif
 void LanGameOptionsMenuInit( WindowLayout *layout, void *userData )
 {
+	s_randomizeCount = 0;
+	s_randomizeAllowed = TRUE;
+	{
+		// Start from the saved picks, so a roll the player never touches is not saved as theirs.
+		LANPreferences pref;
+		TheLAN->SetLocalPickedPlayerTemplate(pref.getPreferredFaction());
+		TheLAN->SetLocalPickedColor(pref.getPreferredColor());
+	}
 #if defined(GENONLINE)
 	s_lanGameOptionsMenuOpen = TRUE;
 #endif
@@ -1296,7 +1351,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 					// Clean up the text (remove leading/trailing chars, etc)
 					txtInput.trim();
 					// Echo the user's input to the chat window
-					if (!txtInput.isEmpty())
+					if (!txtInput.isEmpty() && !handleLanRandomizeCommand(txtInput))
 					{
 						TheLAN->RequestPlayerChat(txtInput);
 					}
@@ -1434,7 +1489,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 					// Clean up the text (remove leading/trailing chars, etc)
 					txtInput.trim();
 					// Echo the user's input to the chat window
-					if (!txtInput.isEmpty())
+					if (!txtInput.isEmpty() && !handleLanRandomizeCommand(txtInput))
 					{
 						TheLAN->RequestPlayerChat(txtInput);
 					}

@@ -76,6 +76,7 @@
 #include "GameNetwork/GameSpyOverlay.h"
 #include "GameNetwork/NAT.h"
 #include "GameNetwork/GUIUtil.h"
+#include "GameNetwork/RandomAssign.h"
 #include "Common/LocalApiLobby.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
 
@@ -197,6 +198,10 @@ static GameWindow *parentWOLGameSetup = nullptr;
 static GameWindow *buttonBack = nullptr;
 static GameWindow *buttonStart = nullptr;
 static GameWindow *buttonSelectMap = nullptr;
+// How many times the host rolled /randomize in this lobby; announced with every roll so re-rolling is visible to everyone present.
+static Int s_randomizeCount = 0;
+// Set while the service has not answered a roll, so a second /randomize waits for it.
+static Bool s_randomizeInFlight = FALSE;
 static GameWindow *buttonChat = nullptr;
 static GameWindow *textEntryChat = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
@@ -507,10 +512,9 @@ static void savePlayerInfo()
 			GenOnlineGameSlot *slot = TheGenOnlineGame->getGameSpySlot(slotNum);
 			if (slot)
 			{
-				// save off some prefs
+				// Colour and faction are saved by savePendingChoices once the service confirms a pick; the slot may hold
+				// a value the player never chose, such as a host Randomize roll.
 				CustomMatchPreferences pref;
-				pref.setPreferredColor(slot->getColor());
-				pref.setPreferredFaction(slot->getPlayerTemplate());
 				if (TheGenOnlineGame->amIHost())
 				{
 					pref.setPreferredMap(TheGenOnlineGame->getMap());
@@ -2839,6 +2843,8 @@ static Bool s_gameSetupMenuOpen = FALSE;
 void GenOnlineGameSetupMenuInit( WindowLayout *layout, void *userData )
 {
 	s_gameSetupMenuOpen = TRUE;
+	s_randomizeCount = 0;
+	s_randomizeInFlight = FALSE;
 	GenOnlineLobbyInterface* pLobbyInterface = GenOnlineServicesManager::GetInterface<GenOnlineLobbyInterface>();
 	if (pLobbyInterface == nullptr)
 	{
@@ -3751,6 +3757,64 @@ Bool GenOnlineGameSetupMenuSubmitChatLine( UnicodeString text )
 	return TRUE;
 }
 
+// /randomize: the host resolves every slot left on Random. The service owns the slots, so the roll is computed on
+// a scratch copy, only the slots it changed are sent, and the room is told once the service accepted them.
+static void randomizeLobbySlots()
+{
+	const Color errorColor = GOUIColor(GOUICOLOR_ERROR, GameMakeColor(255, 0, 0, 255));
+	GenOnlineLobbyInterface* pLobbyInterface = GenOnlineServicesManager::GetInterface<GenOnlineLobbyInterface>();
+	if (pLobbyInterface == nullptr || !pLobbyInterface->IsInLobby() || TheGenOnlineGame == nullptr)
+		return;
+	if (!pLobbyInterface->IsHost())
+	{
+		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"Randomize: Only the host can roll."), errorColor, -1, -1);
+		return;
+	}
+	if (!pLobbyInterface->CanChangeLobbySettings() || TheGenOnlineGame->GetStartPhase() != EStartPhase::Idle || s_randomizeInFlight)
+	{
+		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"Randomize: Not now, the lobby is starting or a roll is still on its way."), errorColor, -1, -1);
+		return;
+	}
+
+	GameSlot saved[MAX_SLOTS];
+	Int i;
+	for (i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (TheGenOnlineGame->getSlot(i))
+			saved[i] = *TheGenOnlineGame->getSlot(i);
+	}
+	std::vector<RandomSlotAssignment> changes;
+	performRandomAssign(TheGenOnlineGame, changes);
+	for (i = 0; i < MAX_SLOTS; ++i)
+	{
+		if (TheGenOnlineGame->getSlot(i))
+			*TheGenOnlineGame->getSlot(i) = saved[i];
+	}
+
+	if (changes.empty())
+	{
+		UnicodeString strNothing = TheGameText->FETCH_OR_SUBSTITUTE("GUI:RandomizeNothingToDo", L"Randomize: every slot already has a faction, color and start position");
+		std::shared_ptr<WebSocket> pWS = GenOnlineServicesManager::GetWebSocket();
+		if (pWS != nullptr)
+			pWS->SendData_LobbyChatMessage(strNothing, false, true, true);
+		return;
+	}
+	s_randomizeInFlight = TRUE;
+	// The lobby interface drops an answer that arrives after the host left; the next lobby's Init resets the state.
+	pLobbyInterface->UpdateCurrentLobby_RandomizedSlots(changes, [](bool bSuccess)
+		{
+			s_randomizeInFlight = FALSE;
+			if (!bSuccess)
+				return;
+			++s_randomizeCount;
+			UnicodeString strInform;
+			strInform.format(TheGameText->FETCH_OR_SUBSTITUTE("GUI:HostRandomizedSlots", L"Randomize: the host resolved the random factions, colors and start positions (roll %d)"), s_randomizeCount);
+			std::shared_ptr<WebSocket> pWS = GenOnlineServicesManager::GetWebSocket();
+			if (pWS != nullptr)
+				pWS->SendData_LobbyChatMessage(strInform, false, true, true);
+		});
+}
+
 Bool GenOnlineHandleGameSetupSlashCommands(UnicodeString uText)
 {
 	AsciiString message;
@@ -3794,9 +3858,15 @@ Bool GenOnlineHandleGameSetupSlashCommands(UnicodeString uText)
 		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/setpassword <password> - Set a lobby password (host only)."), helpColor, -1, -1);
 		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/removepassword - Remove the lobby password (host only)."), helpColor, -1, -1);
 		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/maxcameraheight <value> - Set the camera height limit (host only)."), helpColor, -1, -1);
+		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/randomize - Pick the random factions, colors and start positions now (host only)."), helpColor, -1, -1);
 		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/net - Show how you reach each player. /net transport, /net relay, /net gns ice and /net reset change your settings."), helpColor, -1, -1);
 		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/support - Open the Generals Online Discord."), helpColor, -1, -1);
 		GadgetListBoxAddEntryText(GenOnlineListboxGameSetupChat, UnicodeString(L"/help - Show these commands. You can also use /commands."), helpColor, -1, -1);
+		return TRUE; // was a slash command
+	}
+	else if (token == "randomize")
+	{
+		randomizeLobbySlots();
 		return TRUE; // was a slash command
 	}
 	else if (token == "support")
