@@ -46,6 +46,10 @@ void BuildPresentParameters(D3DPRESENT_PARAMETERS8 &Input, D3DPRESENT_PARAMETERS
 	if (BackendComposed)
 		FlipEx = false;
 
+	// The flip model of D3D9Ex cannot tear, so without vsync the blt model presents and the swap effect upgrade of Windows lets it tear.
+	if (Output.PresentationInterval == D3DPRESENT_INTERVAL_IMMEDIATE)
+		FlipEx = false;
+
 	// A windowed game also presents through the flip model when the device is D3D9Ex.
 	if ((!Input.Windowed && GenOnlineD3D8To9IsBorderless()) || (Input.Windowed && FlipEx))
 	{
@@ -163,6 +167,14 @@ void GenOnlineD3D8To9ScratchLockedRect(const D3DSURFACE_DESC &Desc, D3DLOCKED_RE
 extern "C" IDirect3D8 *__stdcall GenOnlineD3D8To9Create(unsigned int SDKVersion)
 {
 	UNREFERENCED_PARAMETER(SDKVersion);
+
+	// Windows upgrades a windowed blt model swap chain to a flip model that may tear only while this shim is on, which dxwrapper also turns on.
+	if (const HMODULE D3D9 = GetModuleHandleA("d3d9.dll"))
+	{
+		using SetSwapEffectUpgradeShimFunction = int(WINAPI *)(int);
+		if (const auto SetSwapEffectUpgradeShim = reinterpret_cast<SetSwapEffectUpgradeShimFunction>(GetProcAddress(D3D9, "Direct3D9SetSwapEffectUpgradeShim")))
+			SetSwapEffectUpgradeShim(1);
+	}
 
 	IDirect3D9Ex *d3dex = nullptr;
 	const HRESULT hr = Direct3DCreate9Ex(D3D_SDK_VERSION, &d3dex);
