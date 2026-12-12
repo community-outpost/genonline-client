@@ -679,7 +679,7 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 	}
 
 	const std::string pluginsFolder = to_utf8(exeDirectory + L"plugins");
-	const std::string pluginPathUtf8 = GenOnlinePluginPlatform::JoinPath(pluginsFolder, pluginName + "\\" + pluginName + ".dll");
+	const std::string pluginPathUtf8 = GenOnlinePluginPlatform::JoinPath(pluginsFolder, pluginName + "\\" + GenOnlinePluginPlatform::ModuleFileName(pluginName));
 
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] Attempting to load plugin from %s", pluginPathUtf8.c_str());
 
