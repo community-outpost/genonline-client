@@ -168,6 +168,7 @@ list(APPEND GAMEENGINE_SRC
     Include/GameNetwork/GenOnline/GenOnlineAnticheatKind.h
     Include/GameNetwork/GenOnline/GenOnlineAuth.h
     Include/GameNetwork/GenOnline/GenOnlineInit.h
+    Include/GameNetwork/GenOnline/GenOnlineCRuntimeFailureHandlers.h
     Include/GameNetwork/GenOnline/GenOnlineLobbyInterface.h
     Include/GameNetwork/GenOnline/GenOnlineMainMenuUtils.h
     Include/GameNetwork/GenOnline/GenOnlineChatFilter.h
@@ -252,17 +253,36 @@ list(APPEND GAMEENGINE_SRC
     Source/GameNetwork/GenOnline/AntiCheat/GenOnlineAntiCheat.cpp
     Source/GameNetwork/GenOnline/GenOnlineLocalApiPipe.cpp
     Source/GameNetwork/GenOnline/Provider/GenOnlinePluginHost.cpp
-    Source/GameNetwork/GenOnline/Provider/GenOnlinePluginPlatformWin32.cpp
     Source/GameNetwork/GenOnline/Provider/GenOnlinePluginTrust.cpp
     Source/GameNetwork/GenOnline/Provider/GenOnlineProviderFactory.cpp
     Source/GameNetwork/GenOnline/WifiLowLatency.cpp
 )
 
-# The plugin platform layer of Windows has a POSIX counterpart that refuses to load plugins.
-if(NOT WIN32)
-    list(REMOVE_ITEM GAMEENGINE_SRC Source/GameNetwork/GenOnline/Provider/GenOnlinePluginPlatformWin32.cpp)
-    list(APPEND GAMEENGINE_SRC Source/GameNetwork/GenOnline/Provider/GenOnlinePluginPlatformPosix.cpp)
+genonline_platform_sources(GenOnlinePluginPlatform GAMEENGINE_SRC
+    ADAPTER Win32 Source/GameNetwork/GenOnline/Provider/GenOnlinePluginPlatformWin32.cpp
+    ADAPTER Dlopen Source/GameNetwork/GenOnline/Provider/GenOnlinePluginPlatformDlopen.cpp
+    ADAPTER Null Source/GameNetwork/GenOnline/Provider/GenOnlinePluginPlatformNull.cpp
+)
+
+genonline_platform_sources(GenOnlinePluginKeys GAMEENGINE_SRC
+    ADAPTER Team Source/GameNetwork/GenOnline/Provider/GenOnlinePluginKeysTeam.cpp
+    ADAPTER Okladnoj Source/GameNetwork/GenOnline/Provider/GenOnlinePluginKeysOkladnoj.cpp
+    ADAPTER Null Source/GameNetwork/GenOnline/Provider/GenOnlinePluginKeysNull.cpp
+)
+
+genonline_platform_adapter(GenOnlinePluginPlatform GENONLINE_PLUGIN_PLATFORM_ADAPTER)
+if(GENONLINE_PLUGIN_PLATFORM_ADAPTER STREQUAL "Dlopen")
+    list(APPEND GAMEENGINE_SRC Include/GameNetwork/GenOnline/Provider/GenOnlinePluginDlopenSystem.h)
+    genonline_platform_sources(GenOnlinePluginDlopenSystem GAMEENGINE_SRC
+        ADAPTER Dyld Source/GameNetwork/GenOnline/Provider/GenOnlinePluginDlopenSystemDyld.cpp
+        ADAPTER Null Source/GameNetwork/GenOnline/Provider/GenOnlinePluginDlopenSystemNull.cpp
+    )
 endif()
+
+genonline_platform_sources(GenOnlineCRuntimeFailureHandlers GAMEENGINE_SRC
+    ADAPTER Win32 Source/GameNetwork/GenOnline/GenOnlineCRuntimeFailureHandlersWin32.cpp
+    ADAPTER Null Source/GameNetwork/GenOnline/GenOnlineCRuntimeFailureHandlersNull.cpp
+)
 
 macro(genonline_core_gameengine_targets)
     target_include_directories(corei_gameengine_public INTERFACE
@@ -299,6 +319,7 @@ macro(genonline_core_gameengine_targets)
             sentry::sentry
             GenOnline::PluginApi
             $<$<PLATFORM_ID:Windows>:bcrypt>
+            ${CMAKE_DL_LIBS}
             monocypher
             stb
         )
