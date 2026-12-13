@@ -84,3 +84,39 @@ TEST(GenOnlineRenderBackend, ExclusiveWindowStartsAtTheMonitorCornerWithTheModeS
 	EXPECT_EQ(3200, rect.right);
 	EXPECT_EQ(520, rect.bottom);
 }
+
+TEST(GenOnlineRenderBackend, BorderlessViewportPillarboxesWiderMonitor)
+{
+	RECT rect = {};
+	DX8Wrapper::Borderless_Viewport_Rect(7680, 2160, 3840, 2160, rect);
+	EXPECT_EQ(1920, rect.left);
+	EXPECT_EQ(0, rect.top);
+	EXPECT_EQ(5760, rect.right);
+	EXPECT_EQ(2160, rect.bottom);
+
+	DX8Wrapper::Borderless_Viewport_Rect(5120, 1440, 2560, 1440, rect);
+	EXPECT_EQ(1280, rect.left);
+	EXPECT_EQ(0, rect.top);
+	EXPECT_EQ(3840, rect.right);
+	EXPECT_EQ(1440, rect.bottom);
+}
+
+TEST(GenOnlineRenderBackend, BorderlessViewportLetterboxesTallerMonitor)
+{
+	RECT rect = {};
+	DX8Wrapper::Borderless_Viewport_Rect(1920, 1200, 1920, 1080, rect);
+	EXPECT_EQ(0, rect.left);
+	EXPECT_EQ(60, rect.top);
+	EXPECT_EQ(1920, rect.right);
+	EXPECT_EQ(1140, rect.bottom);
+}
+
+TEST(GenOnlineRenderBackend, BorderlessViewportFillsMatchingAspect)
+{
+	RECT rect = {};
+	DX8Wrapper::Borderless_Viewport_Rect(7680, 2160, 7680, 2160, rect);
+	EXPECT_EQ(0, rect.left);
+	EXPECT_EQ(0, rect.top);
+	EXPECT_EQ(7680, rect.right);
+	EXPECT_EQ(2160, rect.bottom);
+}

@@ -731,6 +731,10 @@ void AcceptResolution()
 	//set to off
 	oldDispSettings = newDispSettings;
 	dispChanged = FALSE;
+#if defined(GENONLINE)
+	// GenOnline @feature peterfares 13/12/2026 Confirm any pending display mode or borderless aspect change.
+	GetOnlineGameHooks()->onResolutionAccepted();
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -741,6 +745,10 @@ void DeclineResolution()
 	//Revert back to old resolution and reset all necessary
 	//parts of the shell
 
+#if defined(GENONLINE)
+	// GenOnline @feature peterfares 13/12/2026 Restore the previous windowed, borderless and borderless aspect settings before reverting the display mode.
+	GetOnlineGameHooks()->onResolutionDeclined(oldDispSettings.windowed);
+#endif
 	if (TheDisplay->setDisplayMode(oldDispSettings.xRes, oldDispSettings.yRes,
 										oldDispSettings.bitDepth, oldDispSettings.windowed))
 	{

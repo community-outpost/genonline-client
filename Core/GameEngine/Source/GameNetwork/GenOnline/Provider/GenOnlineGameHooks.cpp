@@ -521,3 +521,18 @@ void GenOnlineGameHooks::onOptionsMenuDefaults()
 {
 	GenOnlineOptionsMenuDefaults();
 }
+
+Bool GenOnlineGameHooks::onOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth )
+{
+	return GenOnlineOptionsMenuGetResolution(outXRes, outYRes, outBitDepth);
+}
+
+void GenOnlineGameHooks::onResolutionAccepted()
+{
+	GenOnlineOptionsMenuResolutionAccepted();
+}
+
+void GenOnlineGameHooks::onResolutionDeclined( Bool &inOutWindowed )
+{
+	GenOnlineOptionsMenuResolutionDeclined(inOutWindowed);
+}

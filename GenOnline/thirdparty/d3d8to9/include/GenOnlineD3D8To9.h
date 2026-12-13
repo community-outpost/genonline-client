@@ -24,4 +24,6 @@ extern "C"
 	// The number of top mip levels a texture skips for the LOD asked for. At least one level stays, and a block
 	// compressed texture keeps a top level whose width and height are multiples of the block size.
 	unsigned int GenOnlineD3D8To9ClampLod(unsigned int width, unsigned int height, unsigned int levels, unsigned int lod, unsigned int blockSize);
+	// Computes the centered pillarboxed or letterboxed destination rectangle for presenting a game frame inside a window.
+	void GenOnlineD3D8To9ComputeViewportRect(unsigned int windowWidth, unsigned int windowHeight, unsigned int gameWidth, unsigned int gameHeight, long *outLeft, long *outTop, long *outRight, long *outBottom);
 }

@@ -960,9 +960,18 @@ static void saveOptions()
 	oldDispSettings.bitDepth = TheDisplay->getBitDepth();
 	oldDispSettings.windowed = TheDisplay->getWindowed();
 
+#if defined(GENONLINE)
+	// GenOnline @feature peterfares 13/12/2026 Borderless aspect modes compute a native pixel resolution directly without requiring a matching adapter display mode.
+	const Bool hasComputedResolution = GetOnlineGameHooks()->onOptionsMenuGetResolution(xres, yres, bitDepth);
+	if (hasComputedResolution || (comboBoxResolution && comboBoxResolution->winGetEnabled() && index < TheDisplay->getDisplayModeCount() && index >= 0))
+	{
+		if (!hasComputedResolution)
+			TheDisplay->getDisplayModeDescription(index,&xres,&yres,&bitDepth);
+#else
 	if (comboBoxResolution && comboBoxResolution->winGetEnabled() && index < TheDisplay->getDisplayModeCount() && index >= 0)
 	{
 		TheDisplay->getDisplayModeDescription(index,&xres,&yres,&bitDepth);
+#endif
 		if (TheGlobalData->m_xResolution != xres || TheGlobalData->m_yResolution != yres)
 		{
 			if (TheDisplay->setDisplayMode(xres,yres,bitDepth,TheDisplay->getWindowed()))

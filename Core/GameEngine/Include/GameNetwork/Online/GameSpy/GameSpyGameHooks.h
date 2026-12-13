@@ -66,4 +66,7 @@ public:
 	virtual Bool onOptionsMenuButtonSelected( GameWindow *control ) override { return FALSE; }
 	virtual Bool onOptionsMenuAccept( OptionPreferences &pref ) override { return TRUE; }
 	virtual void onOptionsMenuDefaults() override {}
+	virtual Bool onOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth ) override { return FALSE; }
+	virtual void onResolutionAccepted() override {}
+	virtual void onResolutionDeclined( Bool &inOutWindowed ) override {}
 };

@@ -91,6 +91,9 @@ public:
 	// render.fullscreen_mode is "borderless" for a borderless window over the monitor or "exclusive", and only the D3D9Ex backend has borderless.
 	bool Render_UseBorderless() const { return m_Render_FullscreenMode != "exclusive"; }
 	void Render_SetBorderless(bool borderless) { m_Render_FullscreenMode = borderless ? "borderless" : "exclusive"; }
+	// render.borderless_aspect is "desktop", "4:3", "16:9", "16:10" or "21:9", and non-desktop values pillarbox or letterbox inside the borderless window.
+	const std::string& Render_BorderlessAspect() const { return m_Render_BorderlessAspect; }
+	void Render_SetBorderlessAspect(const std::string& aspect) { m_Render_BorderlessAspect = GenOnlineClientOptions::NormalizeBorderlessAspect(aspect); }
 	bool Graphics_AdaptiveQuality() const { return m_Render_AdaptiveQuality; }
 	bool Graphics_VSync() const { return m_Render_VSync; }
 	void Graphics_SetVSync(bool vsync) { m_Render_VSync = vsync; }
@@ -230,6 +233,7 @@ private:
 	int m_Render_FramerateLimit_FPSVal = 60;
 	std::string m_Render_Backend = "d3d9ex";
 	std::string m_Render_FullscreenMode = "borderless";
+	std::string m_Render_BorderlessAspect = GenOnlineClientOptions::BorderlessAspectDefault;
 	int m_Chat_LifeSeconds = 30;
 	GenOnlineChatFilterList::Level m_Chat_FilterLevel = GenOnlineChatFilterList::Level::Standard;
 	bool m_Chat_ShowStaffBadges = true;

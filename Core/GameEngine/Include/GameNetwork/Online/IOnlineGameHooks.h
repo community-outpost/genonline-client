@@ -77,6 +77,9 @@ public:
 	virtual Bool onOptionsMenuButtonSelected( GameWindow *control ) = 0;	///< TRUE when the button belongs to the provider section.
 	virtual Bool onOptionsMenuAccept( OptionPreferences &pref ) = 0;		///< FALSE keeps the options menu open.
 	virtual void onOptionsMenuDefaults() = 0;
+	virtual Bool onOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth ) = 0;	///< TRUE when the provider supplies a computed resolution (e.g. borderless aspect) instead of an adapter display mode index.
+	virtual void onResolutionAccepted() = 0;
+	virtual void onResolutionDeclined( Bool &inOutWindowed ) = 0;
 };
 
 // Returns the hooks of the selected provider. It never returns null.

@@ -398,6 +398,21 @@ void DX8Wrapper::Fullscreen_Window_Rect(const RECT &monitor, bool borderless, in
 	}
 }
 
+void DX8Wrapper::Borderless_Viewport_Rect(int windowWidth, int windowHeight, int gameWidth, int gameHeight, RECT &result)
+{
+	long left = 0, top = 0, right = 0, bottom = 0;
+	GenOnlineD3D8To9ComputeViewportRect(
+		windowWidth > 0 ? static_cast<unsigned int>(windowWidth) : 0u,
+		windowHeight > 0 ? static_cast<unsigned int>(windowHeight) : 0u,
+		gameWidth > 0 ? static_cast<unsigned int>(gameWidth) : 0u,
+		gameHeight > 0 ? static_cast<unsigned int>(gameHeight) : 0u,
+		&left, &top, &right, &bottom);
+	result.left = left;
+	result.top = top;
+	result.right = right;
+	result.bottom = bottom;
+}
+
 #endif
 void MoveRectIntoOtherRect(const RECT& inner, const RECT& outer, int* x, int* y)
 {
@@ -1816,7 +1831,16 @@ bool DX8Wrapper::Set_Device_Resolution(int width,int height,int bits,int windowe
 		const bool reset = Reset_Device();
 		if (reset && resize_window)
 		{
+			RECT before = {};
+			::GetClientRect(_Hwnd, &before);
 			Resize_And_Position_Window();
+			RECT after = {};
+			::GetClientRect(_Hwnd, &after);
+			// GenOnline @feature peterfares 13/12/2026 Exiting exclusive fullscreen into borderless restores the desktop mode after Reset_Device, so rebuild the swapchain if the client size changed.
+			if (!IsWindowed && GenOnlineD3D8To9IsBorderless() && (after.right != before.right || after.bottom != before.bottom))
+			{
+				return Reset_Device();
+			}
 		}
 		return reset;
 #else

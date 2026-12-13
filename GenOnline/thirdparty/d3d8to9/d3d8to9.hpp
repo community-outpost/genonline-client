@@ -78,7 +78,7 @@ public:
 	~Direct3DDevice8();
 
 	IDirect3DDevice9 *GetProxyInterface() const { return ProxyInterface; }
-	void CreateMsaaTarget(const D3DPRESENT_PARAMETERS8 &Requested, const D3DPRESENT_PARAMETERS &Created);
+	void CreateOffscreenTarget(const D3DPRESENT_PARAMETERS8 &Requested, const D3DPRESENT_PARAMETERS &Created);
 	// D3D9Ex rejects D3DPOOL_MANAGED, so managed resources are emulated on an Ex device.
 	bool EmulatesManagedPool() const { return ProxyInterfaceEx != nullptr; }
 
@@ -187,11 +187,11 @@ private:
 	void ApplyClipPlanes();
 	void ReleaseShadersAndStateBlocks();
 	bool PrepareGammaPass(const D3DSURFACE_DESC &BackBufferDesc);
-	void ApplyGammaPass();
+	void ApplyGammaPass(const RECT *TargetRect);
 	void ReleaseGammaPass();
 	unsigned int GammaPassRefCount() const;
-	void ReleaseMsaaTarget();
-	void ResolveMsaaTarget();
+	void ReleaseOffscreenTarget();
+	bool ResolveOffscreenTarget(RECT &OutTargetRect);
 	HRESULT CopySurfaceRect(Direct3DSurface8 *Source, const RECT &SourceRect, Direct3DSurface8 *Destination, const RECT &DestinationRect);
 
 	Direct3D8 *const D3D;
@@ -227,8 +227,11 @@ private:
 	IDirect3DStateBlock9 *GammaStateBlock = nullptr;
 
 	// A swap chain without multisampling renders into these and Present resolves them into the back buffer.
-	IDirect3DSurface9 *MsaaTarget = nullptr;
-	IDirect3DSurface9 *MsaaDepth = nullptr;
+	// Borderless pillarbox or letterbox viewports also render into these and blit centered into the swapchain back buffer.
+	IDirect3DSurface9 *OffscreenTarget = nullptr;
+	IDirect3DSurface9 *OffscreenDepth = nullptr;
+	// Intermediate target used when resolving MSAA before blitting into a subrectangle of the swapchain back buffer.
+	IDirect3DSurface9 *MsaaResolve = nullptr;
 	// A render target without multisampling needs a depth buffer without it, which the swap chain keeps.
 	IDirect3DSurface9 *PlainDepth = nullptr;
 };

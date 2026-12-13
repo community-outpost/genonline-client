@@ -29,6 +29,133 @@ namespace GenOnlineClientOptions
 	// Fullscreen and borderless waited for the vertical blank before the setting existed, so the default keeps that.
 	constexpr bool VSyncDefault = true;
 
+	// render.borderless_aspect in settings.client.json fills the desktop when set to "desktop" or pillarboxes and letterboxes a chosen aspect ratio at native pixels.
+	constexpr const char* BorderlessAspectDefault = "desktop";
+
+	inline bool IsValidBorderlessAspect(const std::string& aspect)
+	{
+		return aspect == "desktop" || aspect == "4:3" || aspect == "16:9" || aspect == "16:10" || aspect == "21:9";
+	}
+
+	inline std::string NormalizeBorderlessAspect(const std::string& aspect)
+	{
+		return IsValidBorderlessAspect(aspect) ? aspect : std::string(BorderlessAspectDefault);
+	}
+
+	// Returns the integer aspect ratio for a render.borderless_aspect setting, or (0, 0) for "desktop".
+	inline void BorderlessAspectRatio(const std::string& aspect, int& numerator, int& denominator)
+	{
+		if (aspect == "4:3")
+		{
+			numerator = 4;
+			denominator = 3;
+		}
+		else if (aspect == "16:9")
+		{
+			numerator = 16;
+			denominator = 9;
+		}
+		else if (aspect == "16:10")
+		{
+			numerator = 16;
+			denominator = 10;
+		}
+		else if (aspect == "21:9")
+		{
+			numerator = 21;
+			denominator = 9;
+		}
+		else
+		{
+			numerator = 0;
+			denominator = 0;
+		}
+	}
+
+	// Returns the largest native pixel resolution of the target aspect that fits inside the desktop without adding bars on both axes, or the desktop size when unset.
+	inline void ComputeBorderlessResolution(int desktopWidth, int desktopHeight, int aspectNum, int aspectDen, int& outWidth, int& outHeight)
+	{
+		if (desktopWidth <= 0 || desktopHeight <= 0 || aspectNum <= 0 || aspectDen <= 0)
+		{
+			outWidth = desktopWidth;
+			outHeight = desktopHeight;
+			return;
+		}
+		const long long desktopCross = static_cast<long long>(desktopWidth) * aspectDen;
+		const long long aspectCross = static_cast<long long>(desktopHeight) * aspectNum;
+		if (desktopCross == aspectCross)
+		{
+			outWidth = desktopWidth;
+			outHeight = desktopHeight;
+		}
+		else if (desktopCross > aspectCross)
+		{
+			outHeight = desktopHeight;
+			outWidth = std::clamp(static_cast<int>((aspectCross + aspectDen / 2) / aspectDen), 1, desktopWidth);
+		}
+		else
+		{
+			outWidth = desktopWidth;
+			outHeight = std::clamp(static_cast<int>((desktopCross + aspectNum / 2) / aspectNum), 1, desktopHeight);
+		}
+	}
+
+	inline void ComputeBorderlessResolution(int desktopWidth, int desktopHeight, const std::string& aspect, int& outWidth, int& outHeight)
+	{
+		int num = 0;
+		int den = 0;
+		BorderlessAspectRatio(aspect, num, den);
+		ComputeBorderlessResolution(desktopWidth, desktopHeight, num, den, outWidth, outHeight);
+	}
+
+	struct AspectViewport
+	{
+		int left = 0;
+		int top = 0;
+		int right = 0;
+		int bottom = 0;
+	};
+
+	// Centered pillarboxed or letterboxed viewport for presenting a game frame inside a window without stretching.
+	inline AspectViewport ComputeAspectViewport(int windowWidth, int windowHeight, int gameWidth, int gameHeight)
+	{
+		AspectViewport vp;
+		if (windowWidth <= 0 || windowHeight <= 0)
+		{
+			return vp;
+		}
+		if (gameWidth <= 0 || gameHeight <= 0)
+		{
+			vp.right = windowWidth;
+			vp.bottom = windowHeight;
+			return vp;
+		}
+		const long long winCross = static_cast<long long>(windowWidth) * gameHeight;
+		const long long gameCross = static_cast<long long>(windowHeight) * gameWidth;
+		if (winCross == gameCross)
+		{
+			vp.right = windowWidth;
+			vp.bottom = windowHeight;
+		}
+		else if (winCross > gameCross)
+		{
+			const int destWidth = std::clamp(static_cast<int>((gameCross + gameHeight / 2) / gameHeight), 1, windowWidth);
+			vp.left = (windowWidth - destWidth) / 2;
+			vp.top = 0;
+			vp.right = vp.left + destWidth;
+			vp.bottom = windowHeight;
+		}
+		else
+		{
+			const int destHeight = std::clamp(static_cast<int>((winCross + gameWidth / 2) / gameWidth), 1, windowHeight);
+			vp.left = 0;
+			vp.top = (windowHeight - destHeight) / 2;
+			vp.right = windowWidth;
+			vp.bottom = vp.top + destHeight;
+		}
+		return vp;
+	}
+
 	inline float CameraFactorToReal(int factor)
 	{
 		return factor / 100.0f;

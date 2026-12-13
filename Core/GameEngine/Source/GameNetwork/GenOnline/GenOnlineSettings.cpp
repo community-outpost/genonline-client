@@ -42,6 +42,7 @@
 #define SETTINGS_KEY_RENDER_VSYNC "vsync"
 #define SETTINGS_KEY_RENDER_BACKEND "backend"
 #define SETTINGS_KEY_RENDER_FULLSCREEN_MODE "fullscreen_mode"
+#define SETTINGS_KEY_RENDER_BORDERLESS_ASPECT "borderless_aspect"
 
 #define SETTINGS_KEY_CHAT "chat"
 #define SETTINGS_KEY_CHAT_LIFE_SECONDS "duration_seconds_until_fade_out"
@@ -174,6 +175,7 @@ static const std::vector<GenOnlineClientFile::KnownKey>& ClientFileKeys()
 		{ SETTINGS_KEY_RENDER "." SETTINGS_KEY_RENDER_VSYNC, ValueType::Boolean },
 		{ SETTINGS_KEY_RENDER "." SETTINGS_KEY_RENDER_BACKEND, ValueType::String },
 		{ SETTINGS_KEY_RENDER "." SETTINGS_KEY_RENDER_FULLSCREEN_MODE, ValueType::String },
+		{ SETTINGS_KEY_RENDER "." SETTINGS_KEY_RENDER_BORDERLESS_ASPECT, ValueType::String },
 		{ SETTINGS_KEY_CHAT, ValueType::Object },
 		{ SETTINGS_KEY_CHAT "." SETTINGS_KEY_CHAT_LIFE_SECONDS, ValueType::Number },
 		{ SETTINGS_KEY_CHAT "." SETTINGS_KEY_CHAT_FILTER_LEVEL, ValueType::String },
@@ -410,6 +412,12 @@ void GenOnlineSettings::Load(void)
 				{
 					const std::string mode = renderSettings[SETTINGS_KEY_RENDER_FULLSCREEN_MODE].get<std::string>();
 					m_Render_FullscreenMode = mode == "exclusive" ? mode : std::string("borderless");
+				}
+
+				if (renderSettings.contains(SETTINGS_KEY_RENDER_BORDERLESS_ASPECT) && renderSettings[SETTINGS_KEY_RENDER_BORDERLESS_ASPECT].is_string())
+				{
+					const std::string aspect = renderSettings[SETTINGS_KEY_RENDER_BORDERLESS_ASPECT].get<std::string>();
+					m_Render_BorderlessAspect = GenOnlineClientOptions::NormalizeBorderlessAspect(aspect);
 				}
 			}
 
@@ -937,6 +945,7 @@ bool GenOnlineSettings::Save()
 					{SETTINGS_KEY_RENDER_VSYNC, m_Render_VSync},
 					{SETTINGS_KEY_RENDER_BACKEND, m_Render_Backend},
 					{SETTINGS_KEY_RENDER_FULLSCREEN_MODE, m_Render_FullscreenMode},
+					{SETTINGS_KEY_RENDER_BORDERLESS_ASPECT, m_Render_BorderlessAspect},
 				}
 		},
 

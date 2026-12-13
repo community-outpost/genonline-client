@@ -51,6 +51,16 @@ void BuildPresentParameters(D3DPRESENT_PARAMETERS8 &Input, D3DPRESENT_PARAMETERS
 	{
 		Output.Windowed = TRUE;
 		Output.FullScreen_RefreshRateInHz = 0;
+		// Keep the borderless flip model swapchain at the full window size so pillarboxed or letterboxed frames present centered with black bars instead of stretching.
+		if (!Input.Windowed && GenOnlineD3D8To9IsBorderless() && Input.hDeviceWindow != nullptr)
+		{
+			RECT Client = {};
+			if (::GetClientRect(Input.hDeviceWindow, &Client) && Client.right > 0 && Client.bottom > 0)
+			{
+				Output.BackBufferWidth = static_cast<UINT>(Client.right);
+				Output.BackBufferHeight = static_cast<UINT>(Client.bottom);
+			}
+		}
 		// The flip model has no multisampling and needs a second back buffer to queue frames.
 		Output.MultiSampleType = D3DMULTISAMPLE_NONE;
 		Output.MultiSampleQuality = 0;
@@ -103,6 +113,53 @@ extern "C" unsigned int GenOnlineD3D8To9ClampLod(unsigned int width, unsigned in
 			--lod;
 	}
 	return lod;
+}
+
+extern "C" void GenOnlineD3D8To9ComputeViewportRect(unsigned int windowWidth, unsigned int windowHeight, unsigned int gameWidth, unsigned int gameHeight, long *outLeft, long *outTop, long *outRight, long *outBottom)
+{
+	long left = 0;
+	long top = 0;
+	long right = static_cast<long>(windowWidth);
+	long bottom = static_cast<long>(windowHeight);
+
+	if (windowWidth > 0 && windowHeight > 0 && gameWidth > 0 && gameHeight > 0)
+	{
+		const unsigned long long winCross = static_cast<unsigned long long>(windowWidth) * gameHeight;
+		const unsigned long long gameCross = static_cast<unsigned long long>(windowHeight) * gameWidth;
+		if (winCross > gameCross)
+		{
+			unsigned int destWidth = static_cast<unsigned int>((gameCross + gameHeight / 2) / gameHeight);
+			if (destWidth < 1)
+				destWidth = 1;
+			if (destWidth > windowWidth)
+				destWidth = windowWidth;
+			left = static_cast<long>((windowWidth - destWidth) / 2);
+			top = 0;
+			right = left + static_cast<long>(destWidth);
+			bottom = static_cast<long>(windowHeight);
+		}
+		else if (winCross < gameCross)
+		{
+			unsigned int destHeight = static_cast<unsigned int>((winCross + gameWidth / 2) / gameWidth);
+			if (destHeight < 1)
+				destHeight = 1;
+			if (destHeight > windowHeight)
+				destHeight = windowHeight;
+			left = 0;
+			top = static_cast<long>((windowHeight - destHeight) / 2);
+			right = static_cast<long>(windowWidth);
+			bottom = top + static_cast<long>(destHeight);
+		}
+	}
+
+	if (outLeft != nullptr)
+		*outLeft = left;
+	if (outTop != nullptr)
+		*outTop = top;
+	if (outRight != nullptr)
+		*outRight = right;
+	if (outBottom != nullptr)
+		*outBottom = bottom;
 }
 
 void GenOnlineD3D8To9Log(const char *Format, ...)

@@ -76,6 +76,9 @@ public:
 	virtual Bool onOptionsMenuButtonSelected( GameWindow *control ) override;
 	virtual Bool onOptionsMenuAccept( OptionPreferences &pref ) override;
 	virtual void onOptionsMenuDefaults() override;
+	virtual Bool onOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth ) override;
+	virtual void onResolutionAccepted() override;
+	virtual void onResolutionDeclined( Bool &inOutWindowed ) override;
 
 private:
 	GenOnlineDiscordRPC *m_discordRichPresence;
