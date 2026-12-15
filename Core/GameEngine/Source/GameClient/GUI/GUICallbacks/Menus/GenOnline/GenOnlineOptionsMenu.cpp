@@ -1397,7 +1397,7 @@ static void optionDisplayModeShow(Int mode)
 	Int width = static_cast<Int>(TheDisplay->getWidth());
 	Int height = static_cast<Int>(TheDisplay->getHeight());
 	Int ratio = optionAspectRatioOf(width, height);
-	if (optionResolutionChangeable && mode == OptionDisplayMode_Fullscreen && !optionIsAvailableDisplayMode(width, height))
+	if (optionResolutionChangeable && (optionDisplayModeShown == OptionDisplayMode_Borderless || (mode == OptionDisplayMode_Fullscreen && !optionIsAvailableDisplayMode(width, height))))
 	{
 		if (optionIsAvailableDisplayMode(optionSavedWidth, optionSavedHeight))
 		{
@@ -1736,7 +1736,7 @@ static void optionPrefsAccept(OptionPreferences &pref)
 }
 
 // The settings.client.json values are assigned together and saved once.
-static void optionSettingsAccept()
+static void optionSettingsAccept(OptionPreferences &pref)
 {
 	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
 	const int statsFontSize = settings.Observer_GetStatsFontSize();
@@ -1837,6 +1837,10 @@ static void optionSettingsAccept()
 		if (!applied)
 		{
 			optionRevertDisplaySettings();
+		}
+		else if (modeChanged && hasTargetResolution && GenOnlineOptionsMenuShouldSaveResolution())
+		{
+			optionSetKey(pref, "Resolution", std::to_string(targetW) + " " + std::to_string(targetH));
 		}
 	}
 	if (optionControl("ComboBoxFpsLimit") != nullptr)
@@ -2252,7 +2256,7 @@ Bool GenOnlineOptionsMenuAccept( OptionPreferences &pref )
 	TheWritableGlobalData->m_systemTimeFontSize = pref.getSystemTimeFontSize();
 	TheWritableGlobalData->m_gameTimeFontSize = pref.getGameTimeFontSize();
 	TheWritableGlobalData->m_playerInfoListFontSize = pref.getPlayerInfoListFontSize();
-	optionSettingsAccept();
+	optionSettingsAccept(pref);
 	return TRUE;
 }
 
