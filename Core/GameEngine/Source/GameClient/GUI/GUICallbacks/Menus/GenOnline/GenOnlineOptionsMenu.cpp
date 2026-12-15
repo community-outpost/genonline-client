@@ -1372,6 +1372,16 @@ static void optionBorderlessResolutionShow(Int aspectIndex)
 	GadgetComboBoxSetSelectedPos(combo, entry);
 }
 
+// Borderless aspect-ratio letterboxing is implemented in the Windows D3D9Ex backend.
+static Bool optionBorderlessAspectSupported()
+{
+#if defined(GGC_RENDER_BACKEND_BGFX)
+	return FALSE;
+#else
+	return GenOnlineServicesManager::Settings.Render_UseD3D9Ex();
+#endif
+}
+
 // Borderless keeps aspect ratio selectable with Desktop Aspect Ratio while locking resolution to the computed native pixel fit.
 static void optionDisplayModeShow(Int mode)
 {
@@ -1380,12 +1390,30 @@ static void optionDisplayModeShow(Int mode)
 	GameWindow *resolution = optionControl("ComboBoxResolution");
 	if (mode == OptionDisplayMode_Borderless)
 	{
-		const Int selectedAspect = optionBorderlessAspectToIndex(GenOnlineServicesManager::Settings.Render_BorderlessAspect());
-		optionFillAspectRatioCombo(TRUE, selectedAspect);
-		optionBorderlessResolutionShow(selectedAspect);
+		if (optionBorderlessAspectSupported())
+		{
+			const Int selectedAspect = optionBorderlessAspectToIndex(GenOnlineServicesManager::Settings.Render_BorderlessAspect());
+			optionFillAspectRatioCombo(TRUE, selectedAspect);
+			optionBorderlessResolutionShow(selectedAspect);
+			if (aspect != nullptr)
+			{
+				aspect->winEnable(optionResolutionChangeable);
+			}
+			if (resolution != nullptr)
+			{
+				resolution->winEnable(FALSE);
+			}
+			return;
+		}
+		Int desktopW = 0;
+		Int desktopH = 0;
+		optionDesktopSize(desktopW, desktopH);
+		const Int ratio = optionAspectRatioOf(desktopW, desktopH);
+		optionFillAspectRatioCombo(FALSE, ratio);
+		optionResolutionFill(ratio, desktopW, desktopH);
 		if (aspect != nullptr)
 		{
-			aspect->winEnable(optionResolutionChangeable);
+			aspect->winEnable(FALSE);
 		}
 		if (resolution != nullptr)
 		{
@@ -1590,7 +1618,7 @@ static void optionDefaults()
 	}
 	if (mode == OptionDisplayMode_Borderless)
 	{
-		if (optionResolutionChangeable)
+		if (optionResolutionChangeable && optionBorderlessAspectSupported())
 		{
 			if (GameWindow *aspect = optionControl("ComboBoxAspectRatio"))
 			{
@@ -1769,22 +1797,31 @@ static void optionSettingsAccept(OptionPreferences &pref)
 	Bool hasTargetResolution = FALSE;
 	if (selectedMode == OptionDisplayMode_Borderless && optionResolutionChangeable)
 	{
-		Int selectedAspect = OptionAspectRatio_Desktop;
-		if (GameWindow *aspect = optionControl("ComboBoxAspectRatio"))
-		{
-			GadgetComboBoxGetSelectedPos(aspect, &selectedAspect);
-		}
-		settings.Render_SetBorderlessAspect(optionBorderlessAspectFromIndex(selectedAspect));
 		Int desktopW = 0;
 		Int desktopH = 0;
 		optionDesktopSize(desktopW, desktopH);
-		int computedW = desktopW;
-		int computedH = desktopH;
-		GenOnlineClientOptions::ComputeBorderlessResolution(desktopW, desktopH, settings.Render_BorderlessAspect(), computedW, computedH);
-		if (computedW > 0 && computedH > 0)
+		if (optionBorderlessAspectSupported())
 		{
-			targetW = computedW;
-			targetH = computedH;
+			Int selectedAspect = OptionAspectRatio_Desktop;
+			if (GameWindow *aspect = optionControl("ComboBoxAspectRatio"))
+			{
+				GadgetComboBoxGetSelectedPos(aspect, &selectedAspect);
+			}
+			settings.Render_SetBorderlessAspect(optionBorderlessAspectFromIndex(selectedAspect));
+			int computedW = desktopW;
+			int computedH = desktopH;
+			GenOnlineClientOptions::ComputeBorderlessResolution(desktopW, desktopH, settings.Render_BorderlessAspect(), computedW, computedH);
+			if (computedW > 0 && computedH > 0)
+			{
+				targetW = computedW;
+				targetH = computedH;
+				hasTargetResolution = TRUE;
+			}
+		}
+		else if (desktopW > 0 && desktopH > 0)
+		{
+			targetW = desktopW;
+			targetH = desktopH;
 			hasTargetResolution = TRUE;
 		}
 	}
@@ -2174,7 +2211,7 @@ Bool GenOnlineOptionsMenuComboSelected( GameWindow *control )
 			GadgetComboBoxGetSelectedPos(display, &mode);
 		}
 		OptionUpdateScope scope;
-		if (mode == OptionDisplayMode_Borderless)
+		if (mode == OptionDisplayMode_Borderless && optionBorderlessAspectSupported())
 		{
 			optionBorderlessResolutionShow(ratio);
 			return TRUE;
@@ -2299,10 +2336,5 @@ void GenOnlineOptionsMenuResolutionDeclined()
 
 Bool GenOnlineOptionsMenuShouldSaveResolution()
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	return TRUE;
-#else
-	const GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
-	return TheDisplay->getWindowed() || !settings.Render_UseD3D9Ex() || !settings.Render_UseBorderless();
-#endif
+	return TheDisplay->getWindowed() || !optionBorderlessAspectSupported() || !GenOnlineServicesManager::Settings.Render_UseBorderless();
 }
