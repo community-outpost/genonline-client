@@ -370,7 +370,7 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		const Int gameH = static_cast<Int>(TheDisplay->getHeight());
 		if (gameW > 0 && gameH > 0)
 		{
-			const GenOnlineClientOptions::AspectViewport vp = GenOnlineClientOptions::ComputeAspectViewport(client.right, client.bottom, gameW, gameH);
+			const GenOnlineClientOptions::LetterboxViewport vp = GenOnlineClientOptions::ComputeLetterboxViewport(client.right, client.bottom, gameW, gameH);
 			const Int vpW = vp.right - vp.left;
 			const Int vpH = vp.bottom - vp.top;
 			if (vpW > 0 && vpH > 0)
@@ -610,7 +610,7 @@ void Win32Mouse::capture()
 	// GenOnline @feature peterfares 13/12/2026 Clip the cursor to the active pillarboxed or letterboxed viewport so edge scrolling hits the game edges instead of black bars.
 	if (TheDisplay && rect.right > 0 && rect.bottom > 0 && TheDisplay->getWidth() > 0 && TheDisplay->getHeight() > 0)
 	{
-		const GenOnlineClientOptions::AspectViewport vp = GenOnlineClientOptions::ComputeAspectViewport(
+		const GenOnlineClientOptions::LetterboxViewport vp = GenOnlineClientOptions::ComputeLetterboxViewport(
 			rect.right, rect.bottom, static_cast<int>(TheDisplay->getWidth()), static_cast<int>(TheDisplay->getHeight()));
 		rect.left = vp.left;
 		rect.top = vp.top;

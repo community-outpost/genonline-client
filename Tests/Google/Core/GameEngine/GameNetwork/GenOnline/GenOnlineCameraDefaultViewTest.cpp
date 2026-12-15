@@ -87,27 +87,27 @@ TEST(GenOnlineBorderlessAspect, ComputesLetterboxAndPillarboxResolutions)
 	EXPECT_EQ(h, 1080);
 }
 
-TEST(GenOnlineBorderlessAspect, ComputesCenteredAspectViewport)
+TEST(GenOnlineBorderlessAspect, ComputesCenteredLetterboxViewport)
 {
-	const auto pillarbox = GenOnlineClientOptions::ComputeAspectViewport(7680, 2160, 3840, 2160);
+	const auto pillarbox = GenOnlineClientOptions::ComputeLetterboxViewport(7680, 2160, 3840, 2160);
 	EXPECT_EQ(pillarbox.left, 1920);
 	EXPECT_EQ(pillarbox.top, 0);
 	EXPECT_EQ(pillarbox.right, 5760);
 	EXPECT_EQ(pillarbox.bottom, 2160);
 
-	const auto letterbox = GenOnlineClientOptions::ComputeAspectViewport(1920, 1200, 1920, 1080);
+	const auto letterbox = GenOnlineClientOptions::ComputeLetterboxViewport(1920, 1200, 1920, 1080);
 	EXPECT_EQ(letterbox.left, 0);
 	EXPECT_EQ(letterbox.top, 60);
 	EXPECT_EQ(letterbox.right, 1920);
 	EXPECT_EQ(letterbox.bottom, 1140);
 
-	const auto pillarbox21 = GenOnlineClientOptions::ComputeAspectViewport(7680, 2160, 5040, 2160);
+	const auto pillarbox21 = GenOnlineClientOptions::ComputeLetterboxViewport(7680, 2160, 5040, 2160);
 	EXPECT_EQ(pillarbox21.left, 1320);
 	EXPECT_EQ(pillarbox21.top, 0);
 	EXPECT_EQ(pillarbox21.right, 6360);
 	EXPECT_EQ(pillarbox21.bottom, 2160);
 
-	const auto full = GenOnlineClientOptions::ComputeAspectViewport(7680, 2160, 7680, 2160);
+	const auto full = GenOnlineClientOptions::ComputeLetterboxViewport(7680, 2160, 7680, 2160);
 	EXPECT_EQ(full.left, 0);
 	EXPECT_EQ(full.top, 0);
 	EXPECT_EQ(full.right, 7680);

@@ -108,7 +108,7 @@ namespace GenOnlineClientOptions
 		ComputeBorderlessResolution(desktopWidth, desktopHeight, num, den, outWidth, outHeight);
 	}
 
-	struct AspectViewport
+	struct LetterboxViewport
 	{
 		int left = 0;
 		int top = 0;
@@ -117,9 +117,9 @@ namespace GenOnlineClientOptions
 	};
 
 	// Centered pillarboxed or letterboxed viewport for presenting a game frame inside a window without stretching.
-	inline AspectViewport ComputeAspectViewport(int windowWidth, int windowHeight, int gameWidth, int gameHeight)
+	inline LetterboxViewport ComputeLetterboxViewport(int windowWidth, int windowHeight, int gameWidth, int gameHeight)
 	{
-		AspectViewport vp;
+		LetterboxViewport vp;
 		if (windowWidth <= 0 || windowHeight <= 0)
 		{
 			return vp;
