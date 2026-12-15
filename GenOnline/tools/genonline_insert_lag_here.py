@@ -1,6 +1,6 @@
-r"""Builds the 12 player desert map Four Corners for four teams of three.
+r"""Builds the 12 player desert map Insert Lag Here for four teams of three.
 
-Usage: genonline_four_corners.py <Defcon6.map>
+Usage: genonline_insert_lag_here.py <Defcon6.map>
 
 Defcon6.map is Maps\Defcon6\Defcon6.map from MapsZH.big. It only gives the object templates, the sides and the lighting.
 Four winding rivers run from a lake in the middle to the map edges and cut the desert into four quarters, one per
@@ -10,15 +10,15 @@ around it with the two flank bases, and a higher keep in the map corner with the
 ramp down to the outer ford of their river. Neighbours meet at three wide fords per river and on the island in the lake,
 which holds the oil refinery. Players are numbered around the map, so players 1 to 3, 4 to 6, 7 to 9 and 10 to 12 share
 a quarter. The tool writes
-GenOnline/data/zerohour/Maps/Four Corners/Four Corners.map, its preview Four Corners.tga and its own entry in
+GenOnline/data/zerohour/Maps/Insert Lag Here/Insert Lag Here.map, its preview Insert Lag Here.tga and its own entry in
 Maps/MapCache_GenOnline.ini.
 """
-import math, os, random, struct, sys
+import math, os, random, struct, sys, zlib
 from collections import Counter, deque
 import genonline_map_file as mapread
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "zerohour")
-NAME = "Four Corners"
+NAME = "Insert Lag Here"
 GAME_PATH = "Maps\\%s\\%s.map" % (NAME, NAME)
 
 SIZE = 560          # playable cells, square
@@ -771,7 +771,9 @@ for name, ver, data in chunks:
 
 table = struct.pack('<i', len(names)) + b''.join(struct.pack('<B', len(v)) + v.encode() + struct.pack('<i', k) for k, v in names.items())
 os.makedirs(out_dir, exist_ok=True)
-map_bytes = b'CkMp' + table + body
+unpacked = b'CkMp' + table + body
+# The engine unpacks a ZL9 file on load and the smaller file transfers faster between players.
+map_bytes = b'ZL9\0' + struct.pack('<I', len(unpacked)) + zlib.compress(unpacked, 9)
 open(os.path.join(out_dir, NAME + '.map'), 'wb').write(map_bytes)
 
 trees = sum(o['t'].startswith(('Tree', 'DesertShrub')) for o in out_objs)
