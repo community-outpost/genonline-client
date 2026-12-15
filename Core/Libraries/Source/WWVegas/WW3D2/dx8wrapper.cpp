@@ -96,13 +96,6 @@ static bool GenOnlineD3D8To9SetComposed(bool composed) { return false; }
 static bool GenOnlineD3D8To9IsComposed() { return false; }
 static void GenOnlineD3D8To9SetLog(DX8Wrapper::GenOnlineLogFunction log) {}
 static bool GenOnlineD3D8To9ShouldLogFailure(unsigned int count) { return count <= 32 || count % 256 == 0; }
-static void GenOnlineD3D8To9ComputeViewportRect(unsigned int windowWidth, unsigned int windowHeight, unsigned int gameWidth, unsigned int gameHeight, long *outLeft, long *outTop, long *outRight, long *outBottom)
-{
-	if (outLeft != nullptr) *outLeft = 0;
-	if (outTop != nullptr) *outTop = 0;
-	if (outRight != nullptr) *outRight = static_cast<long>(windowWidth);
-	if (outBottom != nullptr) *outBottom = static_cast<long>(windowHeight);
-}
 #else
 #include "GenOnlineD3D8To9.h"
 #endif
@@ -403,21 +396,6 @@ void DX8Wrapper::Fullscreen_Window_Rect(const RECT &monitor, bool borderless, in
 		result.right = monitor.left + width;
 		result.bottom = monitor.top + height;
 	}
-}
-
-void DX8Wrapper::Borderless_Viewport_Rect(int windowWidth, int windowHeight, int gameWidth, int gameHeight, RECT &result)
-{
-	long left = 0, top = 0, right = 0, bottom = 0;
-	GenOnlineD3D8To9ComputeViewportRect(
-		windowWidth > 0 ? static_cast<unsigned int>(windowWidth) : 0u,
-		windowHeight > 0 ? static_cast<unsigned int>(windowHeight) : 0u,
-		gameWidth > 0 ? static_cast<unsigned int>(gameWidth) : 0u,
-		gameHeight > 0 ? static_cast<unsigned int>(gameHeight) : 0u,
-		&left, &top, &right, &bottom);
-	result.left = left;
-	result.top = top;
-	result.right = right;
-	result.bottom = bottom;
 }
 
 #endif

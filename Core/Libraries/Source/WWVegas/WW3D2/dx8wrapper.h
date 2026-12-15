@@ -328,8 +328,6 @@ public:
 
 	// GenOnline @bugfix arcticdolphin 02/12/2026 The rectangle of a fullscreen window. Borderless covers the monitor and exclusive starts at its corner.
 	static void Fullscreen_Window_Rect(const RECT &monitor, bool borderless, int width, int height, RECT &result);
-	// GenOnline @feature peterfares 13/12/2026 Centered pillarboxed or letterboxed destination rectangle for presenting a game frame inside a borderless window.
-	static void Borderless_Viewport_Rect(int windowWidth, int windowHeight, int gameWidth, int gameHeight, RECT &result);
 #endif
 
 	static void SetCleanupHook(DX8_CleanupHook *pCleanupHook) {m_pCleanupHook = pCleanupHook;};
