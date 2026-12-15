@@ -96,6 +96,13 @@ static bool GenOnlineD3D8To9SetComposed(bool composed) { return false; }
 static bool GenOnlineD3D8To9IsComposed() { return false; }
 static void GenOnlineD3D8To9SetLog(DX8Wrapper::GenOnlineLogFunction log) {}
 static bool GenOnlineD3D8To9ShouldLogFailure(unsigned int count) { return count <= 32 || count % 256 == 0; }
+static void GenOnlineD3D8To9ComputeViewportRect(unsigned int windowWidth, unsigned int windowHeight, unsigned int gameWidth, unsigned int gameHeight, long *outLeft, long *outTop, long *outRight, long *outBottom)
+{
+	if (outLeft != nullptr) *outLeft = 0;
+	if (outTop != nullptr) *outTop = 0;
+	if (outRight != nullptr) *outRight = static_cast<long>(windowWidth);
+	if (outBottom != nullptr) *outBottom = static_cast<long>(windowHeight);
+}
 #else
 #include "GenOnlineD3D8To9.h"
 #endif
