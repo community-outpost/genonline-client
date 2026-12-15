@@ -1034,6 +1034,7 @@ RenderTextureLimits Renderer::Get_Texture_Limits()
 
 void Renderer::Set_Gamma(float gamma, float bright, float contrast, bool calibrate, bool uselimit)
 {
+    BgfxBackend::Set_Gamma(gamma, bright, contrast, uselimit);
 }
 
 void Renderer::Begin_Scene()
@@ -1139,6 +1140,11 @@ bool Renderer::Capture_Back_Buffer_RGBA(unsigned int display_width, unsigned int
 bool Renderer::Request_Native_Screen_Shot(const char * path)
 {
     return BgfxBackend::Request_Native_Screen_Shot(path);
+}
+
+bool Renderer::Request_Screen_Shot_Pixels(ScreenShotPixelsCallback callback, void * context)
+{
+    return BgfxBackend::Request_Screen_Shot_Pixels(callback, context);
 }
 
 void Renderer::Begin_Effect_Overlay()

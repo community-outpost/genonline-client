@@ -46,6 +46,11 @@ on:
         default: false
         type: boolean
         description: "Upload a client folder with the data pack"
+      arch:
+        required: false
+        default: "x86"
+        type: string
+        description: "MSVC target architecture (x86, x64)"
 
 jobs:
   build:
@@ -82,9 +87,10 @@ jobs:
           path: C:\VC6
           key: vc6-permanent-cache-v2
 
-      - name: Cache CMake Dependencies
+      # Pull requests only restore, so each pull request does not store its own copy of the dependencies.
+      - name: Restore CMake Dependencies
         id: cache-cmake-deps
-        uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: build\${{ inputs.preset }}\_deps
           key: cmake-deps-${{ inputs.preset }}-${{ hashFiles('CMakePresets.json','cmake/**/*.cmake','GenOnline/cmake/**/*.cmake','**/CMakeLists.txt') }}
@@ -133,10 +139,10 @@ jobs:
           "LIB=$MSVCDir\LIB;$MSVCDir\MFC\LIB;$env:LIB" >> $env:GITHUB_ENV
 
       - name: Set Up VC2022 Environment
-        if: startsWith(inputs.preset, 'win32')
+        if: startsWith(inputs.preset, 'win32') || startsWith(inputs.preset, 'win64')
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
-          arch: x86
+          arch: ${{ inputs.arch }}
 
       - name: Set Up ccache
         if: env.USE_CCACHE == 'true'
@@ -163,7 +169,8 @@ jobs:
           # The game sources compile only with their force-included precompiled header, so ccache must accept PCH users.
           "CCACHE_SLOPPINESS=pch_defines,time_macros" >> $env:GITHUB_ENV
           # Bound each game/preset cache to limit storage across the build matrix.
-          "CCACHE_MAXSIZE=500M" >> $env:GITHUB_ENV
+          # The bgfx presets compile about 2400 files, which overflow 500M and evict the entries the next build needs.
+          "CCACHE_MAXSIZE=${{ contains(inputs.preset, 'bgfx') && '1200M' || '500M' }}" >> $env:GITHUB_ENV
           "toolchain=$($env:VCToolsVersion ?? 'VC6SP6')" >> $env:GITHUB_OUTPUT
 
       - name: Restore MSVC Compilation Cache
@@ -235,6 +242,13 @@ jobs:
         run: |
           cmake --build --preset ${{ inputs.preset }}
 
+      - name: Save CMake Dependencies
+        if: ${{ github.event_name != 'pull_request' && steps.cache-cmake-deps.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: build\${{ inputs.preset }}\_deps
+          key: ${{ steps.cache-cmake-deps.outputs.cache-primary-key }}
+
       - name: Show ccache Statistics
         if: ${{ always() && steps.ccache.outcome == 'success' }}
         shell: pwsh
@@ -262,7 +276,7 @@ jobs:
           $buildDir = "build\${{ inputs.preset }}"
           $artifactsDir = New-Item -ItemType Directory -Force -Path "$buildDir\${{ inputs.game }}\artifacts" -Verbose
 
-          if ("${{ inputs.preset }}" -like "win32*") {
+          if ("${{ inputs.preset }}" -like "win32*" -or "${{ inputs.preset }}" -like "win64*") {
             $configToUse = if ("${{ inputs.preset }}" -match "debug") { "Debug" } else { "Release" }
             # Presets that build only the game exe produce no Core output folder.
             $dirs = @("$buildDir\Core\$configToUse", "$buildDir\${{ inputs.game }}\$configToUse") | Where-Object { Test-Path $_ }
