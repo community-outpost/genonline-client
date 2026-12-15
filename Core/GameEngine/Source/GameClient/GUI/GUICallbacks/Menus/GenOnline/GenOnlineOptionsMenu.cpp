@@ -985,6 +985,9 @@ enum OptionAspectRatioIndex
 static const Real optionAspectRatios[] = { 4.0f / 3.0f, 16.0f / 9.0f, 16.0f / 10.0f, 21.0f / 9.0f };
 
 static Int optionDisplayModeShown = OptionDisplayMode_Fullscreen;
+static Int optionDisplayModeLastValid = OptionDisplayMode_Fullscreen;
+static Int optionSavedWidth = 0;
+static Int optionSavedHeight = 0;
 // Upstream locks the resolution in a match and while logged in.
 static Bool optionResolutionChangeable = FALSE;
 
@@ -992,15 +995,49 @@ struct OptionRevertDisplayState
 {
 	Bool valid = FALSE;
 	Bool hasWindowed = FALSE;
-	Bool windowed = FALSE;
+	Bool savedWindowed = FALSE;
+	Bool activeWindowed = FALSE;
 	Bool borderless = TRUE;
 	std::string borderlessAspect = GenOnlineClientOptions::BorderlessAspectDefault;
+	Bool vsync = FALSE;
+	UnsignedInt antiAliasLevel = 0;
 };
 
 static OptionRevertDisplayState optionRevertDisplay;
-static Bool optionPendingBorderlessResolution = FALSE;
-static Int optionPendingBorderlessWidth = 0;
-static Int optionPendingBorderlessHeight = 0;
+
+static void optionRevertDisplaySettings()
+{
+	if (!optionRevertDisplay.valid)
+	{
+		return;
+	}
+	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
+	if (optionRevertDisplay.hasWindowed)
+	{
+		settings.Display_SetWindowed(optionRevertDisplay.savedWindowed);
+	}
+	else if (settings.Display_HasWindowed())
+	{
+		settings.Display_SetWindowed(optionRevertDisplay.activeWindowed);
+	}
+	settings.Render_SetBorderless(optionRevertDisplay.borderless);
+	settings.Render_SetBorderlessAspect(optionRevertDisplay.borderlessAspect);
+	settings.Graphics_SetVSync(optionRevertDisplay.vsync);
+	TheWritableGlobalData->m_antiAliasLevel = optionRevertDisplay.antiAliasLevel;
+	TheWritableGlobalData->m_windowed = optionRevertDisplay.activeWindowed;
+	optionRevertDisplay.valid = FALSE;
+}
+
+struct OptionPendingDisplayState
+{
+	Bool valid = FALSE;
+	Int width = 0;
+	Int height = 0;
+	Int bitDepth = 0;
+	Bool windowed = FALSE;
+};
+
+static OptionPendingDisplayState optionPendingDisplay;
 
 static std::string optionBorderlessAspectFromIndex(Int index)
 {
@@ -1176,10 +1213,34 @@ static void optionResolutionFill(Int aspect, Int width, Int height)
 	GadgetComboBoxSetSelectedPos(combo, selected);
 }
 
+static Bool optionIsAvailableDisplayMode(Int width, Int height)
+{
+	for (Int mode = 0; mode < TheDisplay->getDisplayModeCount(); ++mode)
+	{
+		Int xres = 0;
+		Int yres = 0;
+		Int bitDepth = 0;
+		TheDisplay->getDisplayModeDescription(mode, &xres, &yres, &bitDepth);
+		if (xres == width && yres == height)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+// Exclusive fullscreen requires an adapter display mode, so it is unavailable while resolution is locked on a synthetic borderless size.
+static Bool optionFullscreenAllowed()
+{
+	return optionResolutionChangeable
+		|| optionDisplayModeShown == OptionDisplayMode_Fullscreen
+		|| optionIsAvailableDisplayMode(static_cast<Int>(TheDisplay->getWidth()), static_cast<Int>(TheDisplay->getHeight()));
+}
+
 // Accept applies only the selected resolution, so a new aspect ratio selects its display mode closest in height to the current one.
 static void optionResolutionOfRatio(Int aspect, Int &width, Int &height)
 {
-	if (optionAspectRatioOf(width, height) == aspect)
+	if (optionAspectRatioOf(width, height) == aspect && optionIsAvailableDisplayMode(width, height))
 	{
 		return;
 	}
@@ -1251,9 +1312,28 @@ static void optionDisplayModeShow(Int mode)
 		return;
 	}
 
-	const Int width = static_cast<Int>(TheDisplay->getWidth());
-	const Int height = static_cast<Int>(TheDisplay->getHeight());
-	const Int ratio = optionAspectRatioOf(width, height);
+	Int width = static_cast<Int>(TheDisplay->getWidth());
+	Int height = static_cast<Int>(TheDisplay->getHeight());
+	Int ratio = optionAspectRatioOf(width, height);
+	if (optionResolutionChangeable && mode == OptionDisplayMode_Fullscreen && !optionIsAvailableDisplayMode(width, height))
+	{
+		if (optionIsAvailableDisplayMode(optionSavedWidth, optionSavedHeight))
+		{
+			width = optionSavedWidth;
+			height = optionSavedHeight;
+			ratio = optionAspectRatioOf(width, height);
+		}
+		else
+		{
+			optionResolutionOfRatio(ratio, width, height);
+			if (!optionIsAvailableDisplayMode(width, height) && TheDisplay->getDisplayModeCount() > 0)
+			{
+				Int bitDepth = 0;
+				TheDisplay->getDisplayModeDescription(0, &width, &height, &bitDepth);
+				ratio = optionAspectRatioOf(width, height);
+			}
+		}
+	}
 	optionFillAspectRatioCombo(FALSE, ratio);
 	optionResolutionFill(ratio, width, height);
 	if (aspect != nullptr)
@@ -1273,12 +1353,14 @@ static void optionAspectRatioInit()
 	optionDisplayModeShow(optionDisplayModeShown);
 }
 
-// The display reads the fullscreen mode from the settings, so a failed change puts the old settings back.
+// The display reads the fullscreen mode from the settings.
 static Bool optionDisplayModeApply(Int mode)
 {
+	if (mode == OptionDisplayMode_Fullscreen && !optionIsAvailableDisplayMode(static_cast<Int>(TheDisplay->getWidth()), static_cast<Int>(TheDisplay->getHeight())))
+	{
+		return FALSE;
+	}
 	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
-	const Bool oldWindowed = TheGlobalData->m_windowed;
-	const Bool oldBorderless = settings.Render_UseBorderless();
 	const Bool windowed = mode == OptionDisplayMode_Windowed;
 	settings.Display_SetWindowed(windowed);
 	if (!windowed)
@@ -1286,26 +1368,28 @@ static Bool optionDisplayModeApply(Int mode)
 		settings.Render_SetBorderless(mode == OptionDisplayMode_Borderless);
 	}
 	TheWritableGlobalData->m_windowed = windowed;
-	if (!TheDisplay->setDisplayMode(TheDisplay->getWidth(), TheDisplay->getHeight(), TheDisplay->getBitDepth(), windowed))
-	{
-		TheWritableGlobalData->m_windowed = oldWindowed;
-		settings.Display_SetWindowed(oldWindowed);
-		settings.Render_SetBorderless(oldBorderless);
-		return FALSE;
-	}
-	return TRUE;
+	return TheDisplay->setDisplayMode(TheDisplay->getWidth(), TheDisplay->getHeight(), TheDisplay->getBitDepth(), windowed);
 }
 
 static void optionValuesInit(OptionPreferences &pref)
 {
 	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
 
+	GameWindow *resolution = optionControl("ComboBoxResolution");
+	optionResolutionChangeable = resolution != nullptr && resolution->winGetEnabled();
 	optionDisplayModeShown = optionDisplayModeOf(settings.Display_HasWindowed() ? settings.Display_Windowed() : TheGlobalData->m_windowed, settings.Render_UseBorderless());
-	networkFillCombo(optionControl("ComboBoxDisplayMode"), {
-		TheGameText->FETCH_OR_SUBSTITUTE("GUI:GenOnlineFullscreen", L"Fullscreen").str(),
-		TheGameText->FETCH_OR_SUBSTITUTE("GUI:GenOnlineBorderless", L"Borderless").str(),
-		TheGameText->FETCH_OR_SUBSTITUTE("GUI:GenOnlineWindowed", L"Windowed").str() },
-		optionDisplayModeShown);
+	optionDisplayModeLastValid = optionDisplayModeShown;
+	if (GameWindow *displayMode = optionControl("ComboBoxDisplayMode"))
+	{
+		const Color enabled = displayMode->winGetEnabledTextColor();
+		const Color disabled = displayMode->winGetDisabledTextColor();
+		GadgetComboBoxReset(displayMode);
+		GadgetComboBoxAddEntry(displayMode, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GenOnlineFullscreen", L"Fullscreen"), optionFullscreenAllowed() ? enabled : disabled);
+		GadgetComboBoxAddEntry(displayMode, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GenOnlineBorderless", L"Borderless"), enabled);
+		GadgetComboBoxAddEntry(displayMode, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GenOnlineWindowed", L"Windowed"), enabled);
+		GadgetComboBoxSetSelectedPos(displayMode, optionDisplayModeShown);
+	}
+	pref.getResolution(&optionSavedWidth, &optionSavedHeight);
 	optionAspectRatioInit();
 	optionSliderShow("SliderTransitionSpeed", optionTransitionSpeedPosition(pref.getGameWindowTransitionSpeedMultiplier()), optionSpeedMinimum, optionSpeedMaximum);
 	optionFillValues("ComboBoxFpsLimit", optionFpsValues(), settings.Graphics_GetFPSLimit(), optionFps);
@@ -1493,45 +1577,38 @@ static void optionFrameRateApply(int fps)
 }
 
 // The options menu saves the antialiasing level from the same combo box, and the mode change applies it to the running device.
-static void optionAntiAliasingApply()
+static Bool optionAntiAliasingUpdate()
 {
 	GameWindow *combo = optionControl("ComboBoxAntiAliasing");
 	if (combo == nullptr)
 	{
-		return;
+		return FALSE;
 	}
 	Int index = -1;
 	GadgetComboBoxGetSelectedPos(combo, &index);
 	if (index < 0)
 	{
-		return;
+		return FALSE;
 	}
 	const UnsignedInt level = index > 0 ? 1u << index : 0u;
-	const UnsignedInt oldLevel = TheGlobalData->m_antiAliasLevel;
-	if (level == oldLevel)
+	if (level == TheGlobalData->m_antiAliasLevel)
 	{
-		return;
+		return FALSE;
 	}
 	TheWritableGlobalData->m_antiAliasLevel = level;
-	if (!TheDisplay->setDisplayMode(TheDisplay->getWidth(), TheDisplay->getHeight(), TheDisplay->getBitDepth(), TheGlobalData->m_windowed))
-	{
-		TheWritableGlobalData->m_antiAliasLevel = oldLevel;
-	}
+	return TRUE;
 }
 
 // The display reads the vsync setting at every mode change, so the same mode applies it to the running device.
-static void optionVSyncApply(Bool vsync)
+static Bool optionVSyncUpdate(Bool vsync)
 {
 	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
 	if (vsync == settings.Graphics_VSync())
 	{
-		return;
+		return FALSE;
 	}
 	settings.Graphics_SetVSync(vsync);
-	if (!TheDisplay->setDisplayMode(TheDisplay->getWidth(), TheDisplay->getHeight(), TheDisplay->getBitDepth(), TheGlobalData->m_windowed))
-	{
-		settings.Graphics_SetVSync(!vsync);
-	}
+	return TRUE;
 }
 
 // The Options.ini values are written to the preferences, saveOptions of the menu applies them and the file is written after it.
@@ -1578,12 +1655,15 @@ static void optionSettingsAccept()
 	const int statsFontSize = settings.Observer_GetStatsFontSize();
 	const int notificationFontSize = settings.Observer_GetNotificationFontSize();
 
-	optionPendingBorderlessResolution = FALSE;
+	optionPendingDisplay.valid = FALSE;
 	optionRevertDisplay.valid = TRUE;
 	optionRevertDisplay.hasWindowed = settings.Display_HasWindowed();
-	optionRevertDisplay.windowed = settings.Display_HasWindowed() ? settings.Display_Windowed() : TheGlobalData->m_windowed;
+	optionRevertDisplay.savedWindowed = settings.Display_Windowed();
+	optionRevertDisplay.activeWindowed = TheDisplay->getWindowed();
 	optionRevertDisplay.borderless = settings.Render_UseBorderless();
 	optionRevertDisplay.borderlessAspect = settings.Render_BorderlessAspect();
+	optionRevertDisplay.vsync = settings.Graphics_VSync();
+	optionRevertDisplay.antiAliasLevel = TheGlobalData->m_antiAliasLevel;
 
 	Int selectedMode = optionDisplayModeShown;
 	if (GameWindow *mode = optionControl("ComboBoxDisplayMode"))
@@ -1596,6 +1676,10 @@ static void optionSettingsAccept()
 		}
 	}
 
+	Int targetW = 0;
+	Int targetH = 0;
+	Int targetBits = static_cast<Int>(TheDisplay->getBitDepth());
+	Bool hasTargetResolution = FALSE;
 	if (selectedMode == OptionDisplayMode_Borderless && optionResolutionChangeable)
 	{
 		Int selectedAspect = OptionAspectRatio_Desktop;
@@ -1604,31 +1688,68 @@ static void optionSettingsAccept()
 			GadgetComboBoxGetSelectedPos(aspect, &selectedAspect);
 		}
 		settings.Render_SetBorderlessAspect(optionBorderlessAspectFromIndex(selectedAspect));
-	}
-
-	Bool displayModeOk = TRUE;
-	if (selectedMode != optionDisplayModeShown)
-	{
-		displayModeOk = optionDisplayModeApply(selectedMode);
-		if (!displayModeOk)
-		{
-			settings.Render_SetBorderlessAspect(optionRevertDisplay.borderlessAspect);
-		}
-	}
-
-	if (displayModeOk && selectedMode == OptionDisplayMode_Borderless && optionResolutionChangeable)
-	{
 		Int desktopW = 0;
 		Int desktopH = 0;
 		optionDesktopSize(desktopW, desktopH);
-		int targetW = desktopW;
-		int targetH = desktopH;
-		GenOnlineClientOptions::ComputeBorderlessResolution(desktopW, desktopH, settings.Render_BorderlessAspect(), targetW, targetH);
-		if (targetW > 0 && targetH > 0)
+		int computedW = desktopW;
+		int computedH = desktopH;
+		GenOnlineClientOptions::ComputeBorderlessResolution(desktopW, desktopH, settings.Render_BorderlessAspect(), computedW, computedH);
+		if (computedW > 0 && computedH > 0)
 		{
-			optionPendingBorderlessResolution = TRUE;
-			optionPendingBorderlessWidth = targetW;
-			optionPendingBorderlessHeight = targetH;
+			targetW = computedW;
+			targetH = computedH;
+			hasTargetResolution = TRUE;
+		}
+	}
+	else if (optionResolutionChangeable)
+	{
+		if (GameWindow *resolution = optionControl("ComboBoxResolution"))
+		{
+			Int pos = -1;
+			GadgetComboBoxGetSelectedPos(resolution, &pos);
+			if (resolution->winGetEnabled() && pos >= 0)
+			{
+				const Int modeIdx = static_cast<Int>(reinterpret_cast<intptr_t>(GadgetComboBoxGetItemData(resolution, pos)));
+				if (modeIdx >= 0 && modeIdx < TheDisplay->getDisplayModeCount())
+				{
+					TheDisplay->getDisplayModeDescription(modeIdx, &targetW, &targetH, &targetBits);
+					hasTargetResolution = TRUE;
+				}
+			}
+		}
+	}
+
+	const Bool modeChanged = selectedMode != optionDisplayModeShown;
+	const Bool resolutionChanged = hasTargetResolution && (TheGlobalData->m_xResolution != targetW || TheGlobalData->m_yResolution != targetH);
+	const Bool targetWindowed = modeChanged ? (selectedMode == OptionDisplayMode_Windowed) : TheDisplay->getWindowed();
+	const Bool vsyncChanged = optionVSyncUpdate(optionChecked("CheckVSync", optionRevertDisplay.vsync));
+	const Bool aaChanged = optionAntiAliasingUpdate();
+
+	if (resolutionChanged)
+	{
+		if (modeChanged)
+		{
+			settings.Display_SetWindowed(targetWindowed);
+			if (!targetWindowed)
+			{
+				settings.Render_SetBorderless(selectedMode == OptionDisplayMode_Borderless);
+			}
+			TheWritableGlobalData->m_windowed = targetWindowed;
+		}
+		optionPendingDisplay.valid = TRUE;
+		optionPendingDisplay.width = targetW;
+		optionPendingDisplay.height = targetH;
+		optionPendingDisplay.bitDepth = targetBits;
+		optionPendingDisplay.windowed = targetWindowed;
+	}
+	else if (modeChanged || vsyncChanged || aaChanged)
+	{
+		const Bool applied = modeChanged
+			? optionDisplayModeApply(selectedMode)
+			: TheDisplay->setDisplayMode(TheDisplay->getWidth(), TheDisplay->getHeight(), TheDisplay->getBitDepth(), TheDisplay->getWindowed());
+		if (!applied)
+		{
+			optionRevertDisplaySettings();
 		}
 	}
 	if (optionControl("ComboBoxFpsLimit") != nullptr)
@@ -1636,8 +1757,6 @@ static void optionSettingsAccept()
 		optionFrameRateApply(optionComboValue("ComboBoxFpsLimit", settings.Graphics_GetFPSLimit()));
 	}
 	settings.Graphics_SetAdaptiveQuality(optionChecked("CheckAdaptiveQuality", settings.Graphics_AdaptiveQuality()));
-	optionVSyncApply(optionChecked("CheckVSync", settings.Graphics_VSync()));
-	optionAntiAliasingApply();
 	settings.Camera_SetFactors(
 		optionSliderValue("SliderCameraRotate", optionCameraFactor(settings.Camera_GetRotateFactor())),
 		optionSliderValue("SliderCameraPitch", optionCameraFactor(settings.Camera_GetPitchFactor())),
@@ -1904,7 +2023,7 @@ static void optionInfoInit()
 void GenOnlineOptionsMenuInit( Bool locked, OptionPreferences &pref )
 {
 	OptionUpdateScope scope;
-	optionPendingBorderlessResolution = FALSE;
+	optionPendingDisplay.valid = FALSE;
 	optionTextsInit();
 	optionLaterInit();
 	if (GameWindow *root = optionControl("ButtonTabGameplay"))
@@ -1935,6 +2054,13 @@ Bool GenOnlineOptionsMenuComboSelected( GameWindow *control )
 	{
 		Int mode = OptionDisplayMode_Fullscreen;
 		GadgetComboBoxGetSelectedPos(control, &mode);
+		if (mode == OptionDisplayMode_Fullscreen && !optionFullscreenAllowed())
+		{
+			OptionUpdateScope scope;
+			GadgetComboBoxSetSelectedPos(control, optionDisplayModeLastValid);
+			return TRUE;
+		}
+		optionDisplayModeLastValid = mode;
 		optionDisplayModeShow(mode);
 		optionDisplayTipsShow();
 		return TRUE;
@@ -2043,16 +2169,17 @@ void GenOnlineOptionsMenuDefaults()
 	optionSliderValuesShow();
 }
 
-Bool GenOnlineOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth )
+Bool GenOnlineOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth, Bool &outWindowed )
 {
-	if (!optionPendingBorderlessResolution)
+	if (!optionPendingDisplay.valid)
 	{
 		return FALSE;
 	}
-	optionPendingBorderlessResolution = FALSE;
-	outXRes = optionPendingBorderlessWidth;
-	outYRes = optionPendingBorderlessHeight;
-	outBitDepth = static_cast<Int>(TheDisplay->getBitDepth());
+	optionPendingDisplay.valid = FALSE;
+	outXRes = optionPendingDisplay.width;
+	outYRes = optionPendingDisplay.height;
+	outBitDepth = optionPendingDisplay.bitDepth;
+	outWindowed = optionPendingDisplay.windowed;
 	return TRUE;
 }
 
@@ -2061,21 +2188,22 @@ void GenOnlineOptionsMenuResolutionAccepted()
 	optionRevertDisplay.valid = FALSE;
 }
 
-void GenOnlineOptionsMenuResolutionDeclined( Bool &inOutWindowed )
+void GenOnlineOptionsMenuResolutionDeclined()
 {
 	if (!optionRevertDisplay.valid)
 	{
 		return;
 	}
-	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
-	if (optionRevertDisplay.hasWindowed || settings.Display_HasWindowed())
-	{
-		settings.Display_SetWindowed(optionRevertDisplay.windowed);
-	}
-	settings.Render_SetBorderless(optionRevertDisplay.borderless);
-	settings.Render_SetBorderlessAspect(optionRevertDisplay.borderlessAspect);
-	TheWritableGlobalData->m_windowed = optionRevertDisplay.windowed;
-	inOutWindowed = optionRevertDisplay.windowed;
-	settings.SaveAll();
-	optionRevertDisplay.valid = FALSE;
+	optionRevertDisplaySettings();
+	GenOnlineServicesManager::Settings.SaveAll();
+}
+
+Bool GenOnlineOptionsMenuShouldSaveResolution()
+{
+#if defined(GGC_RENDER_BACKEND_BGFX)
+	return TRUE;
+#else
+	const GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
+	return TheDisplay->getWindowed() || !settings.Render_UseD3D9Ex() || !settings.Render_UseBorderless();
+#endif
 }

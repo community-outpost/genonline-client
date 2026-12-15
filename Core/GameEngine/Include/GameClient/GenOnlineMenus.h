@@ -145,9 +145,10 @@ extern void GenOnlineOptionsMenuSliderMoved( GameWindow *control );
 extern Bool GenOnlineOptionsMenuButtonSelected( GameWindow *control );
 extern Bool GenOnlineOptionsMenuAccept( OptionPreferences &pref );
 extern void GenOnlineOptionsMenuDefaults();
-extern Bool GenOnlineOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth );
+extern Bool GenOnlineOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth, Bool &outWindowed );
 extern void GenOnlineOptionsMenuResolutionAccepted();
-extern void GenOnlineOptionsMenuResolutionDeclined( Bool &inOutWindowed );
+extern void GenOnlineOptionsMenuResolutionDeclined();
+extern Bool GenOnlineOptionsMenuShouldSaveResolution();
 
 extern void GenOnlineMapSelectMenuApplyMap( const AsciiString& map );
 extern void GenOnlineUpdateLocalPlayerStats();

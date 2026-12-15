@@ -522,9 +522,9 @@ void GenOnlineGameHooks::onOptionsMenuDefaults()
 	GenOnlineOptionsMenuDefaults();
 }
 
-Bool GenOnlineGameHooks::onOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth )
+Bool GenOnlineGameHooks::onOptionsMenuGetResolution( Int &outXRes, Int &outYRes, Int &outBitDepth, Bool &outWindowed )
 {
-	return GenOnlineOptionsMenuGetResolution(outXRes, outYRes, outBitDepth);
+	return GenOnlineOptionsMenuGetResolution(outXRes, outYRes, outBitDepth, outWindowed);
 }
 
 void GenOnlineGameHooks::onResolutionAccepted()
@@ -532,7 +532,12 @@ void GenOnlineGameHooks::onResolutionAccepted()
 	GenOnlineOptionsMenuResolutionAccepted();
 }
 
-void GenOnlineGameHooks::onResolutionDeclined( Bool &inOutWindowed )
+void GenOnlineGameHooks::onResolutionDeclined()
 {
-	GenOnlineOptionsMenuResolutionDeclined(inOutWindowed);
+	GenOnlineOptionsMenuResolutionDeclined();
+}
+
+Bool GenOnlineGameHooks::shouldSaveResolution()
+{
+	return GenOnlineOptionsMenuShouldSaveResolution();
 }

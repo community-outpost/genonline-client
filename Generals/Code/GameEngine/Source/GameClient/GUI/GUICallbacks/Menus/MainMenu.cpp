@@ -705,8 +705,8 @@ void DeclineResolution()
 	//parts of the shell
 
 #if defined(GENONLINE)
-	// GenOnline @feature peterfares 13/12/2026 Restore the previous windowed, borderless and borderless aspect settings before reverting the display mode.
-	GetOnlineGameHooks()->onResolutionDeclined(oldDispSettings.windowed);
+	// GenOnline @feature peterfares 14/12/2026 Restore the previous GenOnline display settings before reverting the display mode.
+	GetOnlineGameHooks()->onResolutionDeclined();
 #endif
 	if (TheDisplay->setDisplayMode(oldDispSettings.xRes, oldDispSettings.yRes,
 										oldDispSettings.bitDepth, oldDispSettings.windowed))
@@ -720,12 +720,25 @@ void DeclineResolution()
 		TheHeaderTemplateManager->onResolutionChanged();
 		TheMouse->onResolutionChanged();
 
+#if defined(GENONLINE)
+		// GenOnline @feature peterfares 14/12/2026 Borderless computes its size from the desktop at startup, so reverting to borderless leaves Options.ini unchanged.
+		if (GetOnlineGameHooks()->shouldSaveResolution())
+		{
+			AsciiString prefString;
+			prefString.format("%d %d", newDispSettings.xRes, newDispSettings.yRes);
+
+			OptionPreferences optionPref;
+			optionPref["Resolution"] = prefString;
+			optionPref.write();
+		}
+#else
 		AsciiString prefString;
 		prefString.format("%d %d", newDispSettings.xRes, newDispSettings.yRes);
 
 		OptionPreferences optionPref;
 		optionPref["Resolution"] = prefString;
 		optionPref.write();
+#endif
 
 		TheShell->recreateWindowLayouts();
 

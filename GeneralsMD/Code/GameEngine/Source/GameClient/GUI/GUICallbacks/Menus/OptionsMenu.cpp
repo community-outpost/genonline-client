@@ -961,8 +961,9 @@ static void saveOptions()
 	oldDispSettings.windowed = TheDisplay->getWindowed();
 
 #if defined(GENONLINE)
-	// GenOnline @feature peterfares 13/12/2026 Borderless aspect modes compute a native pixel resolution directly without requiring a matching adapter display mode.
-	const Bool hasComputedResolution = GetOnlineGameHooks()->onOptionsMenuGetResolution(xres, yres, bitDepth);
+	// GenOnline @feature peterfares 14/12/2026 Apply any pending display mode and target resolution together so fullscreen changes do not reset at an unsupported borderless size first.
+	Bool targetWindowed = TheDisplay->getWindowed();
+	const Bool hasComputedResolution = GetOnlineGameHooks()->onOptionsMenuGetResolution(xres, yres, bitDepth, targetWindowed);
 	if (hasComputedResolution || (comboBoxResolution && comboBoxResolution->winGetEnabled() && index < TheDisplay->getDisplayModeCount() && index >= 0))
 	{
 		if (!hasComputedResolution)
@@ -974,7 +975,11 @@ static void saveOptions()
 #endif
 		if (TheGlobalData->m_xResolution != xres || TheGlobalData->m_yResolution != yres)
 		{
+#if defined(GENONLINE)
+			if (TheDisplay->setDisplayMode(xres,yres,bitDepth,targetWindowed))
+#else
 			if (TheDisplay->setDisplayMode(xres,yres,bitDepth,TheDisplay->getWindowed()))
+#endif
 			{
 				dispChanged = TRUE;
 				TheWritableGlobalData->m_xResolution = xres;
@@ -989,9 +994,19 @@ static void saveOptions()
 				newDispSettings.bitDepth = bitDepth;
 				newDispSettings.windowed = TheDisplay->getWindowed();
 
+#if defined(GENONLINE)
+				// GenOnline @feature peterfares 14/12/2026 Borderless computes its size from the desktop at startup, so Options.ini keeps the last windowed or fullscreen resolution.
+				if (GetOnlineGameHooks()->shouldSaveResolution())
+				{
+					AsciiString prefString;
+					prefString.format("%d %d", xres, yres );
+					(*pref)["Resolution"] = prefString;
+				}
+#else
 				AsciiString prefString;
 				prefString.format("%d %d", xres, yres );
 				(*pref)["Resolution"] = prefString;
+#endif
 
 				TheShell->recreateWindowLayouts();
 
@@ -999,6 +1014,12 @@ static void saveOptions()
 				TheInGameUI->refreshCustomUiResources();
 				TheInGameUI->calcUnitInfoScaleFactor();
 			}
+#if defined(GENONLINE)
+			else if (hasComputedResolution)
+			{
+				GetOnlineGameHooks()->onResolutionDeclined();
+			}
+#endif
 		}
 	}
 
