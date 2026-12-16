@@ -862,6 +862,59 @@ void W3DDisplay::getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, 
 	}
 }
 
+#if defined(GENONLINE)
+// GenOnline @feature peterfares 15/12/2026 Checks whether exclusive fullscreen can use the exact resolution without silently snapping to another display mode.
+Bool W3DDisplay::isExclusiveFullscreenModeSupported(Int width, Int height)
+{
+	if (width <= 0 || height <= 0)
+	{
+		return FALSE;
+	}
+#if defined(SAGE_USE_SDL3)
+	// SDL3 getDisplayModeDescription returns a curated resolution list rather than real OS modes, so query SDL directly to avoid a silent mode snap during resolution locked gameplay.
+	extern SDL_Window *TheSDL3Window;
+	if (TheSDL3Window != nullptr)
+	{
+		int desktopW = 0;
+		int desktopH = 0;
+		if (GetGameDesktopSize(&desktopW, &desktopH) && desktopW == width && desktopH == height)
+		{
+			return TRUE;
+		}
+		const SDL_DisplayID display = SDL_GetDisplayForWindow(TheSDL3Window);
+		SDL_DisplayMode mode;
+		if (!SDL_GetClosestFullscreenDisplayMode(display, width, height, 0.0f, false, &mode))
+		{
+			return FALSE;
+		}
+#if defined(__linux__)
+		const int modeW = (int)std::lround(mode.w * mode.pixel_density);
+		const int modeH = (int)std::lround(mode.h * mode.pixel_density);
+		return modeW == width && modeH == height;
+#else
+		return mode.w == width && mode.h == height;
+#endif
+	}
+#elif defined(GGC_RENDER_BACKEND_BGFX)
+	// Win32 bgfx without SDL3 only resizes the window without switching the monitor display mode, and Ensure_Render_Device_Desc only holds a six entry fallback list.
+	return TRUE;
+#endif
+	const Int modeCount = getDisplayModeCount();
+	for (Int mode = 0; mode < modeCount; ++mode)
+	{
+		Int xres = 0;
+		Int yres = 0;
+		Int bitDepth = 0;
+		getDisplayModeDescription(mode, &xres, &yres, &bitDepth);
+		if (xres == width && yres == height)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+#endif
+
 void W3DDisplay::setGamma(Real gamma, Real bright, Real contrast, Bool calibrate)
 {
 #if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
@@ -877,6 +930,48 @@ void W3DDisplay::setGamma(Real gamma, Real bright, Real contrast, Bool calibrate
 
 	Renderer::Set_Gamma(gamma,bright,contrast,calibrate, false);
 }
+
+#if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
+// GenOnline @feature peterfares 15/12/2026 Applies the active borderless game dimensions to bgfx present letterboxing.
+static void ApplyBgfxBorderlessLetterbox(Bool windowed, UnsignedInt width, UnsignedInt height)
+{
+	if (!windowed && GenOnlineServicesManager::Settings.Render_UseBorderless() && width > 0 && height > 0)
+	{
+		Renderer::Set_Present_Letterbox(true, static_cast<float>(width), static_cast<float>(height));
+	}
+	else
+	{
+		Renderer::Set_Present_Letterbox(false, 0.0f, 0.0f);
+	}
+}
+
+static void InitBgfxBorderlessLetterbox(W3DDisplay *display)
+{
+	if (!TheGlobalData->m_windowed && GenOnlineServicesManager::Settings.Render_UseBorderless())
+	{
+		int desktopW = static_cast<int>(display->getWidth());
+		int desktopH = static_cast<int>(display->getHeight());
+#if defined(SAGE_USE_SDL3)
+		GetGameDesktopSize(&desktopW, &desktopH);
+#else
+		MONITORINFO monitor = { sizeof(MONITORINFO) };
+		if (::GetMonitorInfo(::MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTOPRIMARY), &monitor))
+		{
+			desktopW = monitor.rcMonitor.right - monitor.rcMonitor.left;
+			desktopH = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+		}
+#endif
+		int targetW = desktopW;
+		int targetH = desktopH;
+		GenOnlineClientOptions::ComputeBorderlessResolution(desktopW, desktopH, GenOnlineServicesManager::Settings.Render_BorderlessAspect(), targetW, targetH);
+		display->setWidth(targetW);
+		display->setHeight(targetH);
+		TheWritableGlobalData->m_xResolution = targetW;
+		TheWritableGlobalData->m_yResolution = targetH;
+	}
+	ApplyBgfxBorderlessLetterbox(TheGlobalData->m_windowed, display->getWidth(), display->getHeight());
+}
+#endif
 
 /** Set resolution of display */
 //=============================================================================
@@ -936,8 +1031,19 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 			if (GenOnlineServicesManager::Settings.Render_UseBorderless())
 			{
 				SetGameBorderlessMode(modeW, modeH);
+#if defined(GGC_RENDER_BACKEND_BGFX)
+				if (xres == 0 || yres == 0)
+				{
+					int targetW = modeW;
+					int targetH = modeH;
+					GenOnlineClientOptions::ComputeBorderlessResolution(modeW, modeH, GenOnlineServicesManager::Settings.Render_BorderlessAspect(), targetW, targetH);
+					xres = (UnsignedInt)targetW;
+					yres = (UnsignedInt)targetH;
+				}
+#else
 				xres = (UnsignedInt)modeW;
 				yres = (UnsignedInt)modeH;
+#endif
 			}
 			else
 #endif
@@ -952,6 +1058,9 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 		}
 		LogGameWindow(windowed ? "mode change, windowed" : "mode change, fullscreen", (int)xres, (int)yres);
 	}
+#endif
+#if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
+	ApplyBgfxBorderlessLetterbox(windowed, xres, yres);
 #endif
 	if (WW3D_ERROR_OK == WW3D::Set_Device_Resolution(xres,yres,bitdepth,windowed,true))
 	{
@@ -978,6 +1087,8 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 	//set back to the original mode.
 #if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
 	DX8Wrapper::Set_GenOnline_Borderless(oldBorderless);
+#elif defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
+	ApplyBgfxBorderlessLetterbox(oldWindowed, oldWidth, oldHeight);
 #endif
 	WW3D::Set_Device_Resolution(oldWidth, oldHeight, oldBitDepth, oldWindowed, true);
 	Render2DClass::Set_Screen_Resolution(RectClass(0, 0, oldWidth, oldHeight));
@@ -1429,8 +1540,15 @@ void W3DDisplay::init()
 						}
 					}
 				}
+#if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
+				// GenOnline @feature peterfares 15/12/2026 Borderless on bgfx pillarboxes or letterboxes to the chosen borderless aspect ratio.
+				InitBgfxBorderlessLetterbox(this);
+#endif
 				LogGameWindow("startup", (int)getWidth(), (int)getHeight());
 			}
+#elif defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
+			// GenOnline @feature peterfares 15/12/2026 Borderless on bgfx pillarboxes or letterboxes to the chosen borderless aspect ratio.
+			InitBgfxBorderlessLetterbox(this);
 #endif
 #if defined(GENONLINE)
 			renderDeviceError = WW3D::Set_Render_Device(

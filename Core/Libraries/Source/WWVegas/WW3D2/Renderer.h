@@ -206,6 +206,9 @@ public:
     static RenderTextureLimits Get_Texture_Limits();
 
     static void Set_Gamma(float gamma, float bright, float contrast, bool calibrate = true, bool uselimit = true);
+    static void Set_Present_Letterbox(bool enabled, float aspectW, float aspectH);
+    static bool Is_Present_Letterbox_Active();
+    static void Get_Present_Viewport(int &swapW, int &swapH, int &offsetX, int &offsetY, int &contentW, int &contentH);
 
     static void Begin_Scene();
     static void End_Scene(bool flip_frame = true);
