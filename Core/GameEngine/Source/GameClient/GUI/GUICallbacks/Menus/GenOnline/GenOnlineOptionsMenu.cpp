@@ -1393,12 +1393,12 @@ static Bool optionIsAvailableDisplayMode(Int width, Int height)
 	return FALSE;
 }
 
-// Exclusive fullscreen requires an adapter display mode, so it is unavailable while resolution is locked on a synthetic borderless size.
+// Exclusive fullscreen requires an exact OS display mode without snapping, so it is unavailable while resolution is locked on a computed borderless size or any resolution the display cannot match exactly.
 static Bool optionFullscreenAllowed()
 {
 	return optionResolutionChangeable
 		|| optionDisplayModeShown == OptionDisplayMode_Fullscreen
-		|| optionIsAvailableDisplayMode(static_cast<Int>(TheDisplay->getWidth()), static_cast<Int>(TheDisplay->getHeight()));
+		|| TheDisplay->isExclusiveFullscreenModeSupported(static_cast<Int>(TheDisplay->getWidth()), static_cast<Int>(TheDisplay->getHeight()));
 }
 
 // Accept applies only the selected resolution, so a new aspect ratio selects its display mode closest in height to the current one.
@@ -1454,14 +1454,11 @@ static void optionBorderlessResolutionShow(Int aspectIndex)
 	GadgetComboBoxSetSelectedPos(combo, entry);
 }
 
-// Borderless aspect-ratio letterboxing is implemented in the Windows D3D9Ex backend.
+// Borderless aspect ratio letterboxing is supported while the session runs D3D9Ex or bgfx.
 static Bool optionBorderlessAspectSupported()
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	return FALSE;
-#else
-	return GenOnlineServicesManager::Settings.Render_UseD3D9Ex();
-#endif
+	const GenOnlineRenderBackend backend = GenOnlineServicesManager::Settings.Render_RunningBackend();
+	return backend == GenOnlineRenderBackend::D3D9Ex || backend == GenOnlineRenderBackend::Bgfx;
 }
 
 // Borderless keeps aspect ratio selectable with Desktop Aspect Ratio while locking resolution to the computed native pixel fit.
@@ -1548,7 +1545,7 @@ static void optionAspectRatioInit()
 // The display reads the fullscreen mode from the settings.
 static Bool optionDisplayModeApply(Int mode)
 {
-	if (mode == OptionDisplayMode_Fullscreen && !optionIsAvailableDisplayMode(static_cast<Int>(TheDisplay->getWidth()), static_cast<Int>(TheDisplay->getHeight())))
+	if (mode == OptionDisplayMode_Fullscreen && !optionResolutionChangeable && !TheDisplay->isExclusiveFullscreenModeSupported(static_cast<Int>(TheDisplay->getWidth()), static_cast<Int>(TheDisplay->getHeight())))
 	{
 		return FALSE;
 	}

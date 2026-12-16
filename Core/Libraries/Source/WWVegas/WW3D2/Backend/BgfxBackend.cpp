@@ -55,6 +55,8 @@
 #include "WWDebug/wwdebug.h"
 #include "WWMath/wwmath.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2589,7 +2591,26 @@ static bool GetBackendWindowSize(void *window, int &width, int &height)
 static void ResizeBackendWindowClient(void *window, int width, int height)
 {
     HWND hwnd = static_cast<HWND>(window);
-    if (hwnd == nullptr || width <= 0 || height <= 0)
+    if (hwnd == nullptr)
+    {
+        return;
+    }
+    if (g_device.letterboxRequested)
+    {
+        MONITORINFO monitor = { sizeof(MONITORINFO) };
+        if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY), &monitor))
+        {
+            const int mw = monitor.rcMonitor.right - monitor.rcMonitor.left;
+            const int mh = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+            RECT clientRect;
+            if (!GetClientRect(hwnd, &clientRect) || clientRect.right - clientRect.left != mw || clientRect.bottom - clientRect.top != mh)
+            {
+                SetWindowPos(hwnd, nullptr, monitor.rcMonitor.left, monitor.rcMonitor.top, mw, mh, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        return;
+    }
+    if (width <= 0 || height <= 0)
     {
         return;
     }
@@ -2635,24 +2656,44 @@ static void ComputeLetterboxLayout(int swapW, int swapH,
     {
         return;
     }
-    const float targetAspect = g_device.letterboxAspectW / g_device.letterboxAspectH;
-    const float windowAspect = static_cast<float>(swapW) / static_cast<float>(swapH);
-    if (windowAspect > targetAspect)
+    const long long aspectW = std::llround(static_cast<double>(g_device.letterboxAspectW));
+    const long long aspectH = std::llround(static_cast<double>(g_device.letterboxAspectH));
+    if (aspectW > 0 && aspectH > 0
+        && std::fabs(g_device.letterboxAspectW - static_cast<float>(aspectW)) < 0.0001f
+        && std::fabs(g_device.letterboxAspectH - static_cast<float>(aspectH)) < 0.0001f)
     {
-        // Window wider than the target: pillarbox (bars left/right).
-        contentH = swapH;
-        contentW = static_cast<int>(static_cast<float>(swapH) * targetAspect + 0.5f);
+        const long long winCross = static_cast<long long>(swapW) * aspectH;
+        const long long targetCross = static_cast<long long>(swapH) * aspectW;
+        if (winCross == targetCross)
+        {
+            return;
+        }
+        if (winCross > targetCross)
+        {
+            contentH = swapH;
+            contentW = std::clamp(static_cast<int>((targetCross + aspectH / 2) / aspectH), 1, swapW);
+        }
+        else
+        {
+            contentW = swapW;
+            contentH = std::clamp(static_cast<int>((winCross + aspectW / 2) / aspectW), 1, swapH);
+        }
     }
     else
     {
-        // Window taller than the target: letterbox (bars top/bottom).
-        contentW = swapW;
-        contentH = static_cast<int>(static_cast<float>(swapW) / targetAspect + 0.5f);
+        const double targetAspect = static_cast<double>(g_device.letterboxAspectW) / static_cast<double>(g_device.letterboxAspectH);
+        const double windowAspect = static_cast<double>(swapW) / static_cast<double>(swapH);
+        if (windowAspect > targetAspect)
+        {
+            contentH = swapH;
+            contentW = std::clamp(static_cast<int>(std::llround(static_cast<double>(swapH) * targetAspect)), 1, swapW);
+        }
+        else
+        {
+            contentW = swapW;
+            contentH = std::clamp(static_cast<int>(std::llround(static_cast<double>(swapW) / targetAspect)), 1, swapH);
+        }
     }
-    if (contentW < 1) { contentW = 1; }
-    if (contentH < 1) { contentH = 1; }
-    if (contentW > swapW) { contentW = swapW; }
-    if (contentH > swapH) { contentH = swapH; }
     offsetX = (swapW - contentW) / 2;
     offsetY = (swapH - contentH) / 2;
     active = (contentW != swapW) || (contentH != swapH);
@@ -3670,7 +3711,7 @@ static bool RenderTargetOriginIsBottomLeft()
 // caster depth. Reuses the copyProgram
 // (fs_copy) and fullscreenClearVB quad that the smudge path uses, constrained to a sub-rect.
 // Reads the env var once and caches it as a static bool.
-static void SubmitPointShadowViz()
+static void SubmitPointShadowViz(uint16_t presentX, uint16_t presentY, bgfx::FrameBufferHandle targetFB)
 {
     static const bool s_viz = (GgcFlags::Enabled(GgcFlag_PointShadowViz));
     if (!s_viz)
@@ -3689,14 +3730,12 @@ static void SubmitPointShadowViz()
 
     const uint16_t w = static_cast<uint16_t>(g_device.width  / 4);
     const uint16_t h = static_cast<uint16_t>(g_device.height / 4);
-    const uint16_t x = static_cast<uint16_t>(g_device.presentOffsetX);
-    const uint16_t y = static_cast<uint16_t>(g_device.presentOffsetY);
 
     float identity[16];
     IdentityMatrix(identity);
-    bgfx::setViewFrameBuffer(kBgfxPointShadowVizView, BGFX_INVALID_HANDLE);
+    bgfx::setViewFrameBuffer(kBgfxPointShadowVizView, targetFB);
     bgfx::setViewClear(kBgfxPointShadowVizView, BGFX_CLEAR_NONE, 0, 1.0f, 0);
-    bgfx::setViewRect(kBgfxPointShadowVizView, x, y, w, h);
+    bgfx::setViewRect(kBgfxPointShadowVizView, presentX, presentY, w, h);
     bgfx::setViewTransform(kBgfxPointShadowVizView, identity, identity);
     bgfx::setTexture(0, g_uniforms.sTex0, g_device.pointShadowTex,
                      BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
@@ -4353,7 +4392,7 @@ static void SubmitBloom(const float * bloomParams)
     bgfx::submit(kBgfxBloomBlurVView, g_device.bloomBlurProgram);
 }
 
-static void SubmitSceneComposite()
+static void SubmitSceneComposite(uint16_t presentX, uint16_t presentY)
 {
     if (GetBgfxDiagnosticFlags().noSceneFramebuffer
         || !bgfx::isValid(g_device.sceneFB)
@@ -4370,8 +4409,8 @@ static void SubmitSceneComposite()
     IdentityMatrix(identity);
     bgfx::setViewTransform(kBgfxSceneCompositeView, identity, identity);
     bgfx::setViewRect(kBgfxSceneCompositeView,
-                      static_cast<uint16_t>(g_device.presentOffsetX),
-                      static_cast<uint16_t>(g_device.presentOffsetY),
+                      presentX,
+                      presentY,
                       static_cast<uint16_t>(g_device.width),
                       static_cast<uint16_t>(g_device.height));
     // TheSuperHackers @feature bobtista 15/06/2026 Linear (not point) so a
@@ -4508,6 +4547,19 @@ int  BgfxBackend::Get_Present_Content_Height() { return g_device.height; }
 int  BgfxBackend::Get_Present_Offset_X() { return g_device.letterboxActive ? g_device.presentOffsetX : 0; }
 int  BgfxBackend::Get_Present_Offset_Y() { return g_device.letterboxActive ? g_device.presentOffsetY : 0; }
 
+void BgfxBackend::Get_Present_Viewport(int &swapW, int &swapH, int &offsetX, int &offsetY, int &contentW, int &contentH)
+{
+    swapW = 0;
+    swapH = 0;
+    if (g_device.window == nullptr || !GetBackendWindowSize(g_device.window, swapW, swapH))
+    {
+        swapW = LbSwapWidth();
+        swapH = LbSwapHeight();
+    }
+    bool active = false;
+    ComputeLetterboxLayout(swapW, swapH, contentW, contentH, offsetX, offsetY, active);
+}
+
 // Alpha=1.0 matches TransparentWaterMinOpacity=1.0 from INI.
 static const uint32_t kDefaultEngineClearColor = 0x000000ff;
 
@@ -4553,12 +4605,13 @@ void BgfxBackend::Initialize(void * hwnd, int /*width*/, int /*height*/)
     {
         g_device.height = 600;
     }
-    // Letterbox starts off: swapchain == content, no offset. Begin_Scene reconciles this every frame.
+    // Reconcile any active letterbox aspect against the full window swapchain size at startup.
     g_device.swapWidth = g_device.width;
     g_device.swapHeight = g_device.height;
-    g_device.presentOffsetX = 0;
-    g_device.presentOffsetY = 0;
-    g_device.letterboxActive = false;
+    ComputeLetterboxLayout(g_device.swapWidth, g_device.swapHeight,
+                           g_device.width, g_device.height,
+                           g_device.presentOffsetX, g_device.presentOffsetY,
+                           g_device.letterboxActive);
     DX8Wrapper::GenOnline_Log("[DISPLAY] bgfx starts at %dx%d", g_device.width, g_device.height);
     WWDEBUG_SAY(("[BgfxBackend] Using main game window %p (%dx%d) for bgfx.",
                  g_device.window, g_device.width, g_device.height));
@@ -4592,8 +4645,8 @@ void BgfxBackend::Initialize(void * hwnd, int /*width*/, int /*height*/)
     bgfx::Init initArgs;
     initArgs.type = GetConfiguredRendererType();
     initArgs.callback = &g_bgfxCallback;
-    initArgs.resolution.width = static_cast<uint32_t>(g_device.width);
-    initArgs.resolution.height = static_cast<uint32_t>(g_device.height);
+    initArgs.resolution.width = static_cast<uint32_t>(LbSwapWidth());
+    initArgs.resolution.height = static_cast<uint32_t>(LbSwapHeight());
     initArgs.resolution.reset = BGFX_RESET_MAXANISOTROPY;
     {
         int msaaLevel = 0;
@@ -5165,7 +5218,6 @@ static void DestroyGammaFrame()
 
 static void SetSwapchainViewsFrameBuffer(bgfx::FrameBufferHandle fb)
 {
-    bgfx::setViewFrameBuffer(kBgfxDebugView, fb);
     bgfx::setViewFrameBuffer(kBgfxSceneCompositeView, fb);
     bgfx::setViewFrameBuffer(kBgfxPointShadowVizView, fb);
     bgfx::setViewFrameBuffer(kBgfxUIView, fb);
@@ -5192,6 +5244,7 @@ static bool PrepareGammaPass()
             SetSwapchainViewsFrameBuffer(BGFX_INVALID_HANDLE);
             DestroyGammaFrame();
         }
+        bgfx::setViewClear(kBgfxSceneCompositeView, BGFX_CLEAR_NONE, 0, 1.0f, 0);
         return false;
     }
 
@@ -5207,8 +5260,8 @@ static bool PrepareGammaPass()
         g_gamma.rampDirty = false;
     }
 
-    const uint16_t w = static_cast<uint16_t>(LbSwapWidth());
-    const uint16_t h = static_cast<uint16_t>(LbSwapHeight());
+    const uint16_t w = static_cast<uint16_t>(std::max(1, g_device.width));
+    const uint16_t h = static_cast<uint16_t>(std::max(1, g_device.height));
     if (!bgfx::isValid(g_gamma.frameFB) || g_gamma.frameWidth != w || g_gamma.frameHeight != h)
     {
         DestroyGammaFrame();
@@ -5226,12 +5279,14 @@ static bool PrepareGammaPass()
         {
             DestroyBgfxHandle(g_gamma.frameTexture);
             SetSwapchainViewsFrameBuffer(BGFX_INVALID_HANDLE);
+            bgfx::setViewClear(kBgfxSceneCompositeView, BGFX_CLEAR_NONE, 0, 1.0f, 0);
             return false;
         }
         g_gamma.frameWidth = w;
         g_gamma.frameHeight = h;
     }
     SetSwapchainViewsFrameBuffer(g_gamma.frameFB);
+    bgfx::setViewClear(kBgfxSceneCompositeView, BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
     return true;
 }
 
@@ -5240,7 +5295,11 @@ static void SubmitGammaPass()
     float identity[16];
     IdentityMatrix(identity);
     bgfx::setViewFrameBuffer(kBgfxGammaView, BGFX_INVALID_HANDLE);
-    bgfx::setViewRect(kBgfxGammaView, 0, 0, g_gamma.frameWidth, g_gamma.frameHeight);
+    bgfx::setViewRect(kBgfxGammaView,
+                      static_cast<uint16_t>(g_device.presentOffsetX),
+                      static_cast<uint16_t>(g_device.presentOffsetY),
+                      static_cast<uint16_t>(g_device.width),
+                      static_cast<uint16_t>(g_device.height));
     bgfx::setViewTransform(kBgfxGammaView, identity, identity);
     bgfx::setViewMode(kBgfxGammaView, bgfx::ViewMode::Sequential);
     bgfx::setTexture(0, g_uniforms.sTex0, g_gamma.frameTexture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
@@ -6383,10 +6442,8 @@ void BgfxBackend::Begin_Scene()
                     s_lastSizeLog = now;
                     DX8Wrapper::GenOnline_Log("[DISPLAY] bgfx renders %dx%d (swapchain %dx%d, letterbox %d)", cw, ch, sw, sh, (int)active);
                 }
-                if (contentChanged)
-                {
-                    DestroySceneFramebuffer();
-                }
+                DestroySceneFramebuffer();
+                DestroyGammaFrame();
                 g_device.swapWidth = sw;
                 g_device.swapHeight = sh;
                 g_device.width = cw;
@@ -6395,10 +6452,11 @@ void BgfxBackend::Begin_Scene()
                 g_device.presentOffsetY = oy;
                 g_device.letterboxActive = active;
                 bgfx::reset(sw, sh, ComputeBgfxResetFlags());
+                CreateSceneFramebuffer();
+                ApplySceneFramebufferToViews();
+                g_requestSceneFramebufferRebuild = false;
                 if (contentChanged)
                 {
-                    CreateSceneFramebuffer();
-                    ApplySceneFramebufferToViews();
                     // TheSuperHackers @bugfix bobtista 07/06/2026 bgfx::reset only rebuilds the
                     // swapchain - it preserves all user textures, and TextureBaseClass::Invalidate is
                     // a no-op on this backend, so the texture caches (g_caches.texture/textureBaseMip)
@@ -6428,6 +6486,7 @@ void BgfxBackend::Begin_Scene()
     {
         g_requestSceneFramebufferRebuild = false;
         DestroySceneFramebuffer();
+        DestroyGammaFrame();
         CreateSceneFramebuffer();
         ApplySceneFramebufferToViews();
     }
@@ -6641,6 +6700,10 @@ void BgfxBackend::End_Scene(bool /*flip_frame*/)
         bgfx::setViewTransform(kBgfxEngineSortView, identityView, g_frame.sortProj);
         g_frame.sortProjCaptured = false;
     }
+    const bool gammaPass = PrepareGammaPass();
+    const uint16_t presentX = gammaPass ? 0 : static_cast<uint16_t>(g_device.presentOffsetX);
+    const uint16_t presentY = gammaPass ? 0 : static_cast<uint16_t>(g_device.presentOffsetY);
+
     // Push identity transforms and current rect to the UI view
     // so 2D overlay draws land in screen space over the 3D scene.
     {
@@ -6649,8 +6712,8 @@ void BgfxBackend::End_Scene(bool /*flip_frame*/)
         bgfx::setViewTransform(kBgfxUIView, identityMtx, identityMtx);
     }
     bgfx::setViewRect(kBgfxUIView,
-                      static_cast<uint16_t>(g_device.presentOffsetX),
-                      static_cast<uint16_t>(g_device.presentOffsetY),
+                      presentX,
+                      presentY,
                       static_cast<uint16_t>(g_device.width),
                       static_cast<uint16_t>(g_device.height));
 
@@ -6693,14 +6756,18 @@ void BgfxBackend::End_Scene(bool /*flip_frame*/)
         kBgfxGammaView,            // 26 — brightness pass onto the swapchain (only while the brightness is not the default)
     };
     bgfx::setViewOrder(kBgfxDebugView, BX_COUNTOF(viewOrder), viewOrder);
-    const bool gammaPass = PrepareGammaPass();
 
     float bloomPass[4];
     GetBloomParams(bloomPass);
     SubmitBloom(bloomPass);
     SubmitSSAO();
-    SubmitSceneComposite();
-    SubmitPointShadowViz();
+    SubmitSceneComposite(presentX, presentY);
+    bgfx::FrameBufferHandle vizTargetFB = BGFX_INVALID_HANDLE;
+    if (gammaPass)
+    {
+        vizTargetFB = g_gamma.frameFB;
+    }
+    SubmitPointShadowViz(presentX, presentY, vizTargetFB);
     if (gammaPass)
     {
         SubmitGammaPass();

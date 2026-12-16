@@ -14,8 +14,8 @@ and borderless windowed without a restart.
 | Key | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `render.backend` | `"d3d9ex"`, `"d3d8"`, `"bgfx"` | `"d3d9ex"` | `d3d9ex` uses the linked translation layer. `d3d8` loads the system `d3d8.dll` as the retail game does. `bgfx` uses the bgfx renderer of a bgfx build. |
-| `render.fullscreen_mode` | `"borderless"`, `"exclusive"` | `"borderless"` | `borderless` shows fullscreen as a borderless window over the monitor. `exclusive` switches the display mode. Only the `d3d9ex` backend has borderless, the `d3d8` backend always runs exclusive fullscreen. |
-| `render.borderless_aspect` | `"desktop"`, `"4:3"`, `"16:9"`, `"16:10"`, `"21:9"` | `"desktop"` | `desktop` fills the desktop at its native resolution. Other aspect ratios render at the largest native-pixel resolution of that shape that fits the desktop and pillarbox or letterbox it centered with black bars. |
+| `render.fullscreen_mode` | `"borderless"`, `"exclusive"` | `"borderless"` | `borderless` shows fullscreen as a borderless window over the monitor. `exclusive` switches the display mode. Borderless is supported on `d3d9ex` (Windows) and `bgfx` (Windows, macOS, Linux); `d3d8` always runs exclusive fullscreen. |
+| `render.borderless_aspect` | `"desktop"`, `"4:3"`, `"16:9"`, `"16:10"`, `"21:9"` | `"desktop"` | `desktop` fills the desktop at its native resolution. Other aspect ratios render at the largest native-pixel resolution of that shape that fits the desktop and pillarbox or letterbox it centered with black bars (supported on `d3d9ex` and `bgfx`). |
 
 An unknown value falls back to the default and the next save writes the default back. Windowed mode (`-win`) is not affected
 by `fullscreen_mode` or `borderless_aspect`.
@@ -50,11 +50,11 @@ from a `-settings` overlay and never saved.
 ## Borderless fullscreen
 
 - The window covers the monitor it is on and the display mode does not change, so alt tab does not lose the device.
-- The swap chain uses the flip model (`D3DSWAPEFFECT_FLIPEX`) at the desktop resolution with two back buffers and one queued frame.
-- A window that is minimized, or without focus for a second, presents through a composed swap chain instead, so a
+- On Windows D3D9Ex, the swap chain uses the flip model (`D3DSWAPEFFECT_FLIPEX`) at the desktop resolution with two back buffers and one queued frame. On `bgfx` (Windows, macOS, Linux), the swap chain stays at the full desktop/window size while the scene and UI render into a centered content rect.
+- On Windows D3D9Ex, a window that is minimized, or without focus for a second, presents through a composed swap chain instead, so a
   variable refresh rate monitor does not run the desktop at the frame rate of the game. Focus brings the flip model back.
-- When `borderless_aspect` differs from the desktop aspect ratio (for example `16:9` on a `32:9` display), the game renders at the largest native-pixel resolution of that aspect ratio (`3840×2160` on `7680×2160`) into an offscreen target and blits it centered onto the swap chain with black pillarbox or letterbox bars. Mouse coordinates and cursor capture map strictly to the active centered viewport.
-- Multisampling (`AntiAliasing`) renders into a multisampled offscreen target and resolves before presenting, and brightness gamma applies only to the active game viewport so pillarbox/letterbox bars remain pure black.
+- When `borderless_aspect` differs from the desktop aspect ratio (for example `16:9` on a `32:9` display), the game renders at the largest native-pixel resolution of that aspect ratio (`3840×2160` on `7680×2160`) into an offscreen target and presents it centered onto the swap chain with black pillarbox or letterbox bars. Mouse coordinates and cursor capture map strictly to the active centered viewport.
+- Multisampling (`AntiAliasing`) and viewport-scoped brightness gamma apply only to the active game viewport so pillarbox/letterbox bars remain pure black.
 
 ## Translation layer notes
 
