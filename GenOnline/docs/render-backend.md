@@ -34,6 +34,8 @@ by `fullscreen_mode` or `borderless_aspect`.
 
 - The window covers the monitor it is on and the display mode does not change, so alt tab does not lose the device.
 - The swap chain uses the flip model (`D3DSWAPEFFECT_FLIPEX`) at the desktop resolution with two back buffers and one queued frame.
+- A window that is minimized, or without focus for a second, presents through a composed swap chain instead, so a
+  variable refresh rate monitor does not run the desktop at the frame rate of the game. Focus brings the flip model back.
 - When `borderless_aspect` differs from the desktop aspect ratio (for example `16:9` on a `32:9` display), the game renders at the largest native-pixel resolution of that aspect ratio (`3840×2160` on `7680×2160`) into an offscreen target and blits it centered onto the swap chain with black pillarbox or letterbox bars. Mouse coordinates and cursor capture map strictly to the active centered viewport.
 - Multisampling (`AntiAliasing`) renders into a multisampled offscreen target and resolves before presenting, and brightness gamma applies only to the active game viewport so pillarbox/letterbox bars remain pure black.
 
