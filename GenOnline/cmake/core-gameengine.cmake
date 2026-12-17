@@ -143,7 +143,8 @@ list(APPEND GAMEENGINE_SRC
     Source/GameNetwork/Online/GameSpy/PersistentStorageThread.cpp
     Source/GameNetwork/Online/OnlineProviderFactory.cpp
     Include/GameNetwork/PeerTransport/PeerTransport.h
-    Include/GameNetwork/PeerTransport/GnsNetworkConfig.h
+    Include/GameNetwork/PeerTransport/PeerNetwork.h
+    Include/GameNetwork/PeerTransport/PeerNetworkConfig.h
     Include/GameNetwork/PeerTransport/GnsPeerNetwork.h
     Include/GameNetwork/PeerTransport/GnsPeerTransport.h
     Include/GameNetwork/PeerTransport/PeerRouteLabel.h
@@ -251,6 +252,7 @@ list(APPEND GAMEENGINE_SRC
     Source/GameNetwork/GenOnline/MatchKeys.cpp
     Source/GameNetwork/GenOnline/GenOnlinePermissionTicket.cpp
     Source/GameNetwork/GenOnline/NetworkMesh.cpp
+    Source/GameNetwork/GenOnline/GenOnlinePeerBackend.cpp
     Source/GameNetwork/GenOnline/PacketFeedback.cpp
     Source/GameNetwork/GenOnline/GenOnlineInit.cpp
     Source/GameNetwork/GenOnline/GenOnlineAnticheatKind.cpp

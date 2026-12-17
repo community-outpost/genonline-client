@@ -14,13 +14,14 @@ constexpr int k_gnsIceEnableDirectOnly = k_gnsIceEnablePrivate | k_gnsIceEnableP
 constexpr int k_gnsIceImplementationDefault = 0;
 constexpr int k_gnsIceImplementationWebRtc = 2;
 
-struct GnsTimeouts
+struct PeerTimeouts
 {
 	int initialMs = 10000;
 	int connectedMs = 30000;
 };
 
-struct GnsNetworkConfig
+// The settings of the peer network of a lobby. The ICE values are those of GameNetworkingSockets, another network may ignore them.
+struct PeerNetworkConfig
 {
 	/// Comma separated. Every entry must resolve to a distinct address, or the native ICE client retries duplicates forever.
 	std::string stunServers;
@@ -34,8 +35,8 @@ struct GnsNetworkConfig
 	int iceImplementation = k_gnsIceImplementationWebRtc;
 	bool relayOnly = false;	///< The connections use TURN only.
 
-	GnsTimeouts firstAttemptTimeouts;	///< The timeouts of the first attempt of a pair and of the listen socket.
-	GnsTimeouts retryTimeouts = { 30000, 30000 };	///< The timeouts of a retry and of a connection during a match.
+	PeerTimeouts firstAttemptTimeouts;	///< The timeouts of the first attempt of a pair and of the listen socket.
+	PeerTimeouts retryTimeouts = { 30000, 30000 };	///< The timeouts of a retry and of a connection during a match.
 
 	/// True when a step goes through TURN. Relay only turns a direct step into a relayed one, so forcing the relay covers every step.
 	bool StepUsesTurn(bool bStepRelay) const { return bStepRelay || relayOnly; }
@@ -47,7 +48,7 @@ struct GnsNetworkConfig
 	std::string GetTurnUserList() const { return turnUsername + "," + turnUsername; }
 	std::string GetTurnPassList() const { return turnToken + "," + turnToken; }
 
-	const GnsTimeouts& GetTimeouts(bool bRetry) const { return bRetry ? retryTimeouts : firstAttemptTimeouts; }
+	const PeerTimeouts& GetTimeouts(bool bRetry) const { return bRetry ? retryTimeouts : firstAttemptTimeouts; }
 
 	/// The ICE implementation of a provider value and an override, an override below 0 means none. An unknown value gives WebRTC.
 	static int ResolveIceImplementation(int configured, int overrideValue)

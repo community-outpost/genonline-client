@@ -19,7 +19,9 @@ static_assert(k_gnsIceEnablePrivate == k_nSteamNetworkingConfig_P2P_Transport_IC
 static_assert(k_gnsIceEnablePublic == k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_Public, "The ICE values must match GameNetworkingSockets");
 static_assert(k_gnsIceEnableAll == k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_All, "The ICE values must match GameNetworkingSockets");
 
-static IGnsPeerListener* s_pListener = nullptr;
+static_assert(k_invalidPeerConnection == k_HSteamNetConnection_Invalid, "The invalid connection must match GameNetworkingSockets");
+
+static IPeerNetworkListener* s_pListener = nullptr;
 
 // Pool for deferred deletion of ConnectionSignaling objects; avoids "delete this" races during
 // async Steam callbacks.
@@ -70,8 +72,9 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 {
 	CleanupPendingConnSignalingDeletions();
 
-	IGnsPeerListener* pListener = s_pListener;
-	GnsPeerNetwork* pNetwork = pListener != nullptr ? pListener->GetActiveNetwork() : nullptr;
+	IPeerNetworkListener* pListener = s_pListener;
+	IPeerNetwork* pActiveNetwork = pListener != nullptr ? pListener->GetActiveNetwork() : nullptr;
+	GnsPeerNetwork* pNetwork = (pActiveNetwork != nullptr && pActiveNetwork->GetKind() == PeerTransportKind::Gns) ? static_cast<GnsPeerNetwork*>(pActiveNetwork) : nullptr;
 
 	if (pNetwork == nullptr)
 	{
@@ -79,7 +82,7 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 	}
 
 	// find player connection
-	GnsPeerRef peer;
+	PeerConnectionRef peer;
 	const bool bFound = pListener->FindConnection(pInfo->m_hConn, peer);
 
 
@@ -108,7 +111,7 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 
 		if (bFound)
 		{
-			GnsPeerEnd end;
+			PeerConnectionEnd end;
 			end.endReason = pInfo->m_info.m_eEndReason;
 			// A peer that closed on purpose during the match has left, but closing to negotiate a new connection is not a leave.
 			end.closedOnPurpose = pInfo->m_info.m_eState == k_ESteamNetworkingConnectionState_ClosedByPeer
@@ -146,7 +149,7 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 			if (bFound)
 			{
 #if _DEBUG
-				assert(peer.hConnection == k_HSteamNetConnection_Invalid); // not really a bug in this code, but a bug in the test
+				assert(peer.connection == k_invalidPeerConnection); // not really a bug in this code, but a bug in the test
 #endif
 
 				// the identity of the peer must be the user this connection is for
@@ -192,10 +195,10 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 			if (bFound)
 			{
 #if _DEBUG
-				assert(peer.hConnection == pInfo->m_hConn);
+				assert(peer.connection == pInfo->m_hConn);
 #endif
 
-				pListener->OnStateChanged(peer, GnsPeerState::Connecting);
+				pListener->OnStateChanged(peer, PeerConnectionProgress::Connecting);
 			}
 		}
 		break;
@@ -207,7 +210,7 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 		{
 			PeerTransportLog(PeerLogLevel::Release, "[STEAM NETWORKING][%s] finding route\n", pInfo->m_info.m_szConnectionDescription);
 
-			pListener->OnStateChanged(peer, GnsPeerState::FindingRoute);
+			pListener->OnStateChanged(peer, PeerConnectionProgress::FindingRoute);
 		}
 		break;
 
@@ -255,7 +258,7 @@ static void OnSteamNetConnectionStatusChanged(SteamNetConnectionStatusChangedCal
 				break;
 			}
 
-			pListener->OnStateChanged(peer, GnsPeerState::Connected);
+			pListener->OnStateChanged(peer, PeerConnectionProgress::Connected);
 		}
 
 		break;
@@ -469,7 +472,7 @@ public:
 
 bool GnsPeerLibrary::s_bInitialized = false;
 
-bool GnsPeerLibrary::EnsureInitialized(int64_t userID, const GnsNetworkConfig& config, IGnsPeerListener* pListener)
+bool GnsPeerLibrary::EnsureInitialized(int64_t userID, const PeerNetworkConfig& config, IPeerNetworkListener* pListener)
 {
 	// lives until the online services shut down; a new login always follows a full teardown
 	if (s_bInitialized)
@@ -554,7 +557,7 @@ GnsPeerNetwork::~GnsPeerNetwork()
 {
 }
 
-bool GnsPeerNetwork::Init(const GnsNetworkConfig& config, IPeerSignalChannel* pChannel)
+bool GnsPeerNetwork::Init(const PeerNetworkConfig& config, IPeerSignalChannel* pChannel)
 {
 	m_config = config;
 
@@ -572,7 +575,7 @@ bool GnsPeerNetwork::CreateListenSocket()
 {
 	std::vector<SteamNetworkingConfigValue_t> vecListenOpts;
 	SteamNetworkingConfigValue_t opt;
-	const GnsTimeouts& listenTimeouts = m_config.GetTimeouts(false);
+	const PeerTimeouts& listenTimeouts = m_config.GetTimeouts(false);
 	opt.SetInt32(k_ESteamNetworkingConfig_TimeoutInitial, listenTimeouts.initialMs);
 	vecListenOpts.push_back(opt);
 	opt.SetInt32(k_ESteamNetworkingConfig_TimeoutConnected, listenTimeouts.connectedMs);
@@ -621,7 +624,7 @@ void GnsPeerNetwork::SetTurnCredentials(const std::string& strUsername, const st
 	}
 }
 
-HSteamNetConnection GnsPeerNetwork::Connect(int64_t remoteUserID, int virtualPortRemote, bool bRelay, bool bRetryTimeouts)
+PeerConnectionId GnsPeerNetwork::Connect(int64_t remoteUserID, int virtualPortRemote, bool bRelay, bool bRetryTimeouts)
 {
 	SteamNetworkingIdentity identityRemote;
 	identityRemote.Clear();
@@ -686,7 +689,7 @@ HSteamNetConnection GnsPeerNetwork::Connect(int64_t remoteUserID, int virtualPor
 		return k_HSteamNetConnection_Invalid;
 	}
 
-	const GnsTimeouts& timeouts = m_config.GetTimeouts(bRetryTimeouts);
+	const PeerTimeouts& timeouts = m_config.GetTimeouts(bRetryTimeouts);
 	opt.SetInt32(k_ESteamNetworkingConfig_TimeoutInitial, timeouts.initialMs);
 	vecOpts.push_back(opt);
 	opt.SetInt32(k_ESteamNetworkingConfig_TimeoutConnected, timeouts.connectedMs);
@@ -717,9 +720,9 @@ HSteamNetConnection GnsPeerNetwork::Connect(int64_t remoteUserID, int virtualPor
 	return hSteamConnection;
 }
 
-void GnsPeerNetwork::ApplyIncomingSetup(HSteamNetConnection hConnection, int64_t userID, const GnsIncomingSetup& setup)
+void GnsPeerNetwork::ApplyIncomingSetup(HSteamNetConnection hConnection, int64_t userID, const PeerIncomingSetup& setup)
 {
-	const GnsTimeouts& timeouts = m_config.GetTimeouts(setup.retryTimeouts);
+	const PeerTimeouts& timeouts = m_config.GetTimeouts(setup.retryTimeouts);
 	const bool initialSet = SteamNetworkingUtils()->SetConnectionConfigValueInt32(hConnection, k_ESteamNetworkingConfig_TimeoutInitial, timeouts.initialMs);
 	const bool connectedSet = SteamNetworkingUtils()->SetConnectionConfigValueInt32(hConnection, k_ESteamNetworkingConfig_TimeoutConnected, timeouts.connectedMs);
 	PeerTransportLog(PeerLogLevel::Release, "[MESH] Incoming timeouts peer=%lld retry=%d initial=%dms connected=%dms applied=%d", userID, setup.retryTimeouts ? 1 : 0, timeouts.initialMs, timeouts.connectedMs, initialSet && connectedSet ? 1 : 0);
@@ -758,7 +761,7 @@ void GnsPeerNetwork::ForgetHeldIncoming(HSteamNetConnection hConnection)
 	}
 }
 
-HSteamNetConnection GnsPeerNetwork::TakeHeldIncoming(int64_t userID)
+PeerConnectionId GnsPeerNetwork::TakeHeldIncoming(int64_t userID)
 {
 	auto it = m_heldIncoming.find(userID);
 	if (it == m_heldIncoming.end())
@@ -770,8 +773,9 @@ HSteamNetConnection GnsPeerNetwork::TakeHeldIncoming(int64_t userID)
 	return hConnection;
 }
 
-void GnsPeerNetwork::AcceptHeldIncoming(HSteamNetConnection hConnection, int64_t userID, const GnsIncomingSetup& setup)
+void GnsPeerNetwork::AcceptHeldIncoming(PeerConnectionId connection, int64_t userID, const PeerIncomingSetup& setup)
 {
+	const HSteamNetConnection hConnection = static_cast<HSteamNetConnection>(connection);
 	PeerTransportLog(PeerLogLevel::Release, "[MESH] Accepting held incoming connection %u of %lld", hConnection, static_cast<long long>(userID));
 	ApplyIncomingSetup(hConnection, userID, setup);
 	SteamNetworkingSockets()->AcceptConnection(hConnection);

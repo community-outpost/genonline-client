@@ -7,7 +7,13 @@
 #include <steam/isteamnetworkingsockets.h>
 #include <steam/isteamnetworkingutils.h>
 
+static_assert(k_peerSendUnreliable == k_nSteamNetworkingSend_Unreliable, "The send flags must match GameNetworkingSockets");
+static_assert(k_peerSendNoNagle == k_nSteamNetworkingSend_NoNagle, "The send flags must match GameNetworkingSockets");
 static_assert(k_peerSendReliable == k_nSteamNetworkingSend_Reliable, "The reliable send flag must match GameNetworkingSockets");
+static_assert(k_peerSendAutoRestartBrokenSession == k_nSteamNetworkingSend_AutoRestartBrokenSession, "The send flags must match GameNetworkingSockets");
+static_assert(k_peerSendUnreliableNoNagle == k_nSteamNetworkingSend_UnreliableNoNagle, "The send flags must match GameNetworkingSockets");
+static_assert(k_peerSendReliableNoNagle == k_nSteamNetworkingSend_ReliableNoNagle, "The send flags must match GameNetworkingSockets");
+static_assert(k_peerSendFail == k_EResultFail, "The send results must match EResult");
 static_assert(k_peerSendOK == k_EResultOK, "The send results must match EResult");
 static_assert(k_peerSendNoConnection == k_EResultNoConnection, "The send results must match EResult");
 
@@ -182,6 +188,22 @@ bool GnsPeerTransport::GetDetailedStats(std::string& text) const
 
 	PeerTransportLog(PeerLogLevel::Release, "[STEAM] PlayerConnection::GetStats returned %d", ret);
 	text = szBuf;
+	return true;
+}
+
+bool GnsPeerTransport::GetRemoteEndpoint(std::string& ip, uint16_t& port) const
+{
+	SteamNetConnectionInfo_t info;
+	if (m_hConnection == k_HSteamNetConnection_Invalid || SteamNetworkingSockets() == nullptr
+		|| !SteamNetworkingSockets()->GetConnectionInfo(m_hConnection, &info) || info.m_addrRemote.IsIPv6AllZeros())
+	{
+		return false;
+	}
+
+	char szIP[SteamNetworkingIPAddr::k_cchMaxString];
+	info.m_addrRemote.ToString(szIP, sizeof(szIP), false);
+	ip = szIP;
+	port = info.m_addrRemote.m_port;
 	return true;
 }
 

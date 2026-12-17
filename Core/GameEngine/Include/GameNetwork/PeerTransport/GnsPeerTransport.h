@@ -32,6 +32,9 @@ public:
 	virtual PeerRoute GetRoute(bool bPeerConnected) const override;
 	virtual bool IsIPv4() const override;
 	virtual bool GetDetailedStats(std::string& text) const override;
+	virtual PeerConnectionId GetConnectionId() const override { return m_hConnection; }
+	virtual void SetConnectionId(PeerConnectionId connection) override { m_hConnection = static_cast<HSteamNetConnection>(connection); }
+	virtual bool GetRemoteEndpoint(std::string& ip, uint16_t& port) const override;
 
 private:
 	static int64_t GetArrivalMs(const SteamNetworkingMessage_t* msg);	///< transport receive time in steady_clock ms

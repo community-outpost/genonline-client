@@ -9,7 +9,7 @@
 
 enum class PeerTransportKind
 {
-	Gns,	///< GameNetworkingSockets, built into the game.
+	Gns,	///< The peer network of the build, GameNetworkingSockets in the native build.
 	Plugin	///< A transport of the loaded plugin.
 };
 
@@ -27,11 +27,21 @@ enum class PeerLogLevel
 	Release
 };
 
-// The send flag of a reliable packet, with the value of the GameNetworkingSockets flag.
+// The send flags, with the values of the GameNetworkingSockets flags.
+constexpr int k_peerSendUnreliable = 0;
+constexpr int k_peerSendNoNagle = 1;
 constexpr int k_peerSendReliable = 8;
+constexpr int k_peerSendAutoRestartBrokenSession = 32;
+constexpr int k_peerSendUnreliableNoNagle = k_peerSendUnreliable | k_peerSendNoNagle;
+constexpr int k_peerSendReliableNoNagle = k_peerSendReliable | k_peerSendNoNagle;
 // The send results, with the values of the GameNetworkingSockets EResult.
 constexpr int k_peerSendOK = 1;
+constexpr int k_peerSendFail = 2;
 constexpr int k_peerSendNoConnection = 3;
+
+// The number a peer network gives a connection, 0 for none.
+using PeerConnectionId = uint64_t;
+constexpr PeerConnectionId k_invalidPeerConnection = 0;
 
 using PeerTransportLogSink = void (*)(PeerLogLevel level, const char* szLine);
 
@@ -42,6 +52,9 @@ void PeerTransportLog(PeerLogLevel level, const char* fmt, ...);
 
 // Takes one received packet that starts with its channel byte, with its arrival time in steady_clock ms.
 using PeerFrameHandler = std::function<void(const uint8_t* data, uint32_t len, int64_t arrivalMs)>;
+
+// Takes one packet of a queue that several connections share, with its sender. Returns false when it dropped the packet.
+using PeerSharedPacketSink = std::function<bool(int64_t senderUserID, const uint8_t* data, uint32_t len, int64_t arrivalMs)>;
 
 class IPeerTransport
 {
@@ -70,6 +83,18 @@ public:
 	virtual PeerRoute GetRoute(bool bPeerConnected) const = 0;
 	virtual bool IsIPv4() const = 0;
 	virtual bool GetDetailedStats(std::string& text) const = 0;
+
+	/// The number the peer network gives the connection, k_invalidPeerConnection when it has none or numbers none.
+	virtual PeerConnectionId GetConnectionId() const { return k_invalidPeerConnection; }
+	/// Takes over a connection the peer network numbered, a transport whose network numbers none ignores it.
+	virtual void SetConnectionId(PeerConnectionId connection) { (void)connection; }
+	/// The address of the peer, false when the transport does not know it or the route goes through a relay.
+	virtual bool GetRemoteEndpoint(std::string& ip, uint16_t& port) const
+	{
+		(void)ip;
+		(void)port;
+		return false;
+	}
 };
 
 inline const char* PeerRouteText(PeerRoute route)

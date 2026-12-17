@@ -50,8 +50,7 @@ public:
 	virtual bool IsIPv4() const override;
 	virtual bool GetDetailedStats(std::string& text) const override;
 
-	/// Takes a packet of the shared queue with its sender, returns false when the packet was dropped.
-	using SharedPacketSink = std::function<bool(int64_t senderUserID, const uint8_t* data, uint32_t len, int64_t arrivalMs)>;
+	using SharedPacketSink = PeerSharedPacketSink;
 	/// Takes up to maxPackets packets of the queue that every plugin connection shares and hands each to sink.
 	/// Returns the number of packets the sink took.
 	static int ReceiveShared(const PluginPeerTransportApi& api, int maxPackets, const SharedPacketSink& sink);

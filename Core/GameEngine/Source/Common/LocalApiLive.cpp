@@ -73,11 +73,6 @@
 #include "GameNetwork/GenOnline/GenOnlineLobbyInterface.h"
 #include "GameNetwork/GenOnline/GenOnlineStatsInterface.h"
 #include "GameNetwork/GenOnline/NetworkMesh.h"
-#include <steam/steamnetworkingsockets.h>
-#if !defined(_WIN32)
-// The inline SteamNetworkingIPAddr::ToString that the connection list calls is defined in this header.
-#include <steam/isteamnetworkingutils.h>
-#endif
 #include "GameNetwork/GameSpy/PersistentStorageThread.h"	// PSPlayerStats
 #include "GameNetwork/NetworkInterface.h"	// TheNetwork
 #include "Common/NameKeyGenerator.h"
@@ -1003,15 +998,14 @@ namespace
 			out->mutable_endpoint()->set_relayed(true);	// the address the client holds would be the relay's, so none is exported
 		}
 		// The addresses of the other players are of no use to a player and could aim at their connections.
-		else if (connection.GetSteamConnection() != k_HSteamNetConnection_Invalid && revealEndpoint)
+		else if (revealEndpoint)
 		{
-			SteamNetConnectionInfo_t info;
-			if (SteamNetworkingSockets()->GetConnectionInfo(connection.GetSteamConnection(), &info) && !info.m_addrRemote.IsIPv6AllZeros())
+			std::string ip;
+			uint16_t port = 0;
+			if (connection.GetRemoteEndpoint(ip, port))
 			{
-				char ip[SteamNetworkingIPAddr::k_cchMaxString];
-				info.m_addrRemote.ToString(ip, sizeof(ip), false);
 				out->mutable_endpoint()->set_ip(ip);
-				out->mutable_endpoint()->set_port(info.m_addrRemote.m_port);
+				out->mutable_endpoint()->set_port(port);
 			}
 		}
 	}

@@ -3,9 +3,6 @@
 #include "GameNetwork/GenOnline/NetBytes.h"
 #include "GameNetwork/GenOnline/GenOnlineInterfaces.h"
 
-#if defined(_WIN32)
-#include <ws2ipdef.h>
-#endif
 #include <algorithm>
 #include <cstdio>
 #include <chrono>
@@ -81,20 +78,20 @@ public:
 static GenOnlineSignalChannel s_signalChannel;
 
 // The library calls it on the main thread through RunCallbacks().
-class GenOnlineGnsListener : public IGnsPeerListener
+class GenOnlinePeerListener : public IPeerNetworkListener
 {
 public:
-	virtual ~GenOnlineGnsListener() override {}
+	virtual ~GenOnlinePeerListener() override {}
 
-	virtual GnsPeerNetwork* GetActiveNetwork() override
+	virtual IPeerNetwork* GetActiveNetwork() override
 	{
 		NetworkMesh* pMesh = GenOnlineServicesManager::GetNetworkMesh();
-		return pMesh != nullptr ? &pMesh->GetGnsNetwork() : nullptr;
+		return pMesh != nullptr ? &pMesh->GetPeerNetwork() : nullptr;
 	}
 
 	// Called on connection state transitions. Always runs on the main thread via RunCallbacks(), so
 	// m_mapConnections is accessed here without m_mapConnectionsMutex.
-	virtual bool FindConnection(HSteamNetConnection hConnection, GnsPeerRef& peer) override
+	virtual bool FindConnection(PeerConnectionId connection, PeerConnectionRef& peer) override
 	{
 		NetworkMesh* pMesh = GenOnlineServicesManager::GetNetworkMesh();
 		if (pMesh == nullptr)
@@ -105,22 +102,22 @@ public:
 		std::map<int64_t, PlayerConnection>& connections = pMesh->GetAllConnections();
 		for (auto& kvPair : connections)
 		{
-			if (kvPair.second.GetSteamConnection() == hConnection)
+			if (kvPair.second.GetConnectionId() == connection)
 			{
 				peer.key = kvPair.first;
 				peer.userID = kvPair.second.m_userID;
-				peer.hConnection = kvPair.second.GetSteamConnection();
+				peer.connection = kvPair.second.GetConnectionId();
 				return true;
 			}
 		}
 
 		for (auto& kvPair : pMesh->GetAllCandidates())
 		{
-			if (kvPair.second.GetSteamConnection() == hConnection)
+			if (kvPair.second.GetConnectionId() == connection)
 			{
 				peer.key = NetworkMesh::CandidateKey(kvPair.first);
 				peer.userID = kvPair.second.m_userID;
-				peer.hConnection = kvPair.second.GetSteamConnection();
+				peer.connection = kvPair.second.GetConnectionId();
 				return true;
 			}
 		}
@@ -128,16 +125,16 @@ public:
 		return false;
 	}
 
-	virtual void OnConnectionEnded(const GnsPeerRef& peer, const GnsPeerEnd& end) override;
-	virtual bool OnIncomingConnection(const GnsPeerRef& peer, HSteamNetConnection hConnection, const char* szDescription) override;
+	virtual void OnConnectionEnded(const PeerConnectionRef& peer, const PeerConnectionEnd& end) override;
+	virtual bool OnIncomingConnection(const PeerConnectionRef& peer, PeerConnectionId connection, const char* szDescription) override;
 
-	virtual GnsIncomingSetup GetIncomingSetup(const GnsPeerRef& peer) override
+	virtual PeerIncomingSetup GetIncomingSetup(const PeerConnectionRef& peer) override
 	{
 		NetworkMesh* pMesh = GenOnlineServicesManager::GetNetworkMesh();
-		return pMesh != nullptr ? pMesh->GetIncomingSetup(peer.userID) : GnsIncomingSetup();
+		return pMesh != nullptr ? pMesh->GetIncomingSetup(peer.userID) : PeerIncomingSetup();
 	}
 
-	virtual void OnStateChanged(const GnsPeerRef& peer, GnsPeerState state) override
+	virtual void OnStateChanged(const PeerConnectionRef& peer, PeerConnectionProgress state) override
 	{
 		NetworkMesh* pMesh = GenOnlineServicesManager::GetNetworkMesh();
 		if (pMesh == nullptr)
@@ -148,22 +145,22 @@ public:
 		PlayerConnection& plrConnection = pMesh->ConnectionForKey(peer.key);
 		switch (state)
 		{
-		case GnsPeerState::Connecting:
+		case PeerConnectionProgress::Connecting:
 			plrConnection.UpdateState(EConnectionState::CONNECTING_DIRECT, pMesh);
 			break;
-		case GnsPeerState::FindingRoute:
+		case PeerConnectionProgress::FindingRoute:
 			plrConnection.UpdateState(EConnectionState::FINDING_ROUTE, pMesh);
 			break;
-		case GnsPeerState::Connected:
+		case PeerConnectionProgress::Connected:
 			plrConnection.UpdateState(EConnectionState::CONNECTED_DIRECT, pMesh);
 			break;
 		}
 	}
 };
 
-static GenOnlineGnsListener s_gnsListener;
+static GenOnlinePeerListener s_peerListener;
 
-void GenOnlineGnsListener::OnConnectionEnded(const GnsPeerRef& peer, const GnsPeerEnd& end)
+void GenOnlinePeerListener::OnConnectionEnded(const PeerConnectionRef& peer, const PeerConnectionEnd& end)
 {
 	NetworkMesh* pMesh = GenOnlineServicesManager::GetNetworkMesh();
 	if (pMesh == nullptr)
@@ -310,7 +307,7 @@ void GenOnlineGnsListener::OnConnectionEnded(const GnsPeerRef& peer, const GnsPe
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM NETWORKING]DISCONNECTED OR PROBLEM DETECTED %d\n", end.endReason);
 }
 
-bool GenOnlineGnsListener::OnIncomingConnection(const GnsPeerRef& peer, HSteamNetConnection hConnection, const char* szDescription)
+bool GenOnlinePeerListener::OnIncomingConnection(const PeerConnectionRef& peer, PeerConnectionId connection, const char* szDescription)
 {
 	NetworkMesh* pMesh = GenOnlineServicesManager::GetNetworkMesh();
 	if (pMesh == nullptr)
@@ -321,9 +318,9 @@ bool GenOnlineGnsListener::OnIncomingConnection(const GnsPeerRef& peer, HSteamNe
 	PlayerConnection& plrConnection = pMesh->ConnectionForKey(peer.key);
 
 	plrConnection.UpdateState(EConnectionState::CONNECTING_DIRECT, pMesh);
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM CONNECTION] Updating connection from %u to %u on user %lld", plrConnection.GetSteamConnection(), hConnection, plrConnection.m_userID);
-	GnsPeerTransport::NameConnection(hConnection, plrConnection.m_userID);
-	plrConnection.SetSteamConnection(hConnection);
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM CONNECTION] Updating connection from %u to %u on user %lld", static_cast<unsigned>(plrConnection.GetConnectionId()), static_cast<unsigned>(connection), plrConnection.m_userID);
+	PeerNetworkBackend::NameConnection(connection, plrConnection.m_userID);
+	plrConnection.SetConnectionId(connection);
 
 	// check user is in the lobby, otherwise reject
 	GenOnlineLobbyInterface* pLobbyInterface = GenOnlineServicesManager::GetInterface<GenOnlineLobbyInterface>();
@@ -332,7 +329,7 @@ bool GenOnlineGnsListener::OnIncomingConnection(const GnsPeerRef& peer, HSteamNe
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM NETWORKING][%s] Rejecting - Lobby interface is null\n", szDescription);
 
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Closing connection 2 %lld", plrConnection.m_userID);
-		GnsPeerNetwork::CloseConnection(hConnection, 1000, "Lobby interface is null (Rejected)");
+		PeerNetworkBackend::CloseConnection(connection, 1000, "Lobby interface is null (Rejected)");
 
 		if (TheNetwork != nullptr)
 		{
@@ -345,10 +342,10 @@ bool GenOnlineGnsListener::OnIncomingConnection(const GnsPeerRef& peer, HSteamNe
 	return true;
 }
 
-// The GameNetworkingSockets settings of Generals Online, without the TURN credentials and the settings of a lobby.
-static GnsNetworkConfig MakeGnsNetworkConfig()
+// The peer network settings of Generals Online, without the TURN credentials and the settings of a lobby.
+static PeerNetworkConfig MakePeerNetworkConfig()
 {
-	GnsNetworkConfig config;
+	PeerNetworkConfig config;
 
 	// Every STUN entry must resolve to a distinct address, or the native ICE client retries
 	// duplicates forever.
@@ -372,25 +369,27 @@ bool NetworkMeshLibrary::EnsureInitialized(int64_t userID)
 	SetPeerTransportLogSink(&WritePeerTransportLog);
 
 	// lives until the online services shut down; a new login always follows a full teardown
-	if (GnsPeerLibrary::IsInitialized())
+	if (PeerNetworkBackend::IsInitialized())
 	{
 		return true;
 	}
 
-	return GnsPeerLibrary::EnsureInitialized(userID, MakeGnsNetworkConfig(), &s_gnsListener);
+	return PeerNetworkBackend::EnsureInitialized(userID, MakePeerNetworkConfig(), &s_peerListener);
 }
 
 void NetworkMeshLibrary::Shutdown()
 {
-	GnsPeerLibrary::Shutdown();
+	PeerNetworkBackend::Shutdown();
 }
 
 void NetworkMeshLibrary::Tick()
 {
-	GnsPeerLibrary::Tick();
+	PeerNetworkBackend::Tick();
 }
 
 NetworkMesh::NetworkMesh()
+	: m_network(PeerNetworkBackend::CreateNetwork())
+	, m_sharedNetwork(PeerNetworkBackend::GetSharedNetwork())
 {
 	GenOnlineServicesManager* pOnlineServicesMgr = GenOnlineServicesManager::GetInstance();
 	if (pOnlineServicesMgr == nullptr)
@@ -419,7 +418,7 @@ NetworkMesh::NetworkMesh()
 		return;
 	}
 
-	GnsNetworkConfig gnsConfig = MakeGnsNetworkConfig();
+	PeerNetworkConfig gnsConfig = MakePeerNetworkConfig();
 	gnsConfig.turnUsername = pLobbyInterface->GetLobbyTurnUsername();
 	gnsConfig.turnToken = pLobbyInterface->GetLobbyTurnToken();
 
@@ -429,14 +428,14 @@ NetworkMesh::NetworkMesh()
 	const auto retryTimeouts = MeshConnectionTimeoutPolicy::ForAttempt(true, reconnectTimeoutMs);
 	gnsConfig.firstAttemptTimeouts = { firstTimeouts.initialMs, firstTimeouts.connectedMs };
 	gnsConfig.retryTimeouts = { retryTimeouts.initialMs, retryTimeouts.connectedMs };
-	gnsConfig.relayOnly = GnsNetworkConfig::ResolveRelayOnly(serviceConf.connection.relay_only, g_relayOverride);
-	GenOnlinePluginHost::Transport::SetRelayPolicy(gnsConfig.relayOnly);
+	gnsConfig.relayOnly = PeerNetworkConfig::ResolveRelayOnly(serviceConf.connection.relay_only, g_relayOverride);
+	m_sharedNetwork.SetRelayPolicy(gnsConfig.relayOnly);
 
 	// 0 = library default, 1 = native, 2 = WebRTC
-	gnsConfig.iceImplementation = GnsNetworkConfig::ResolveIceImplementation(serviceConf.connection.ice_engine, g_iceImplementationOverride);
+	gnsConfig.iceImplementation = PeerNetworkConfig::ResolveIceImplementation(serviceConf.connection.ice_engine, g_iceImplementationOverride);
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "NetworkMesh: using ICE implementation %d (0=default, 1=native, 2=WebRTC)", gnsConfig.iceImplementation);
 
-	if (!m_gns.Init(gnsConfig, &s_signalChannel))
+	if (!m_network->Init(gnsConfig, &s_signalChannel))
 	{
 		return;
 	}
@@ -595,15 +594,15 @@ void NetworkMesh::ClearHeldACMessages(int64_t userID)
 	m_heldACMessages.Clear(userID);
 }
 
-GnsIncomingSetup NetworkMesh::GetIncomingSetup(int64_t userID)
+PeerIncomingSetup NetworkMesh::GetIncomingSetup(int64_t userID)
 {
-	GnsIncomingSetup setup;
+	PeerIncomingSetup setup;
 	const PlayerConnection* pLink = FindLink(userID, MeshReconnectPolicy::LinkKind::Gns);
 	setup.retryTimeouts = (pLink != nullptr && pLink->m_retryTimeout)
 		|| (TheGameLogic != nullptr && TheGameLogic->isInInternetGame());
 
 	// A direct step of the pair takes the TURN servers of the listen socket away, unless relay only makes it a relayed step.
-	if (pLink != nullptr && pLink->m_step.IsValid() && !m_gns.GetConfig().StepUsesTurn(pLink->m_step.relay))
+	if (pLink != nullptr && pLink->m_step.IsValid() && !m_network->GetConfig().StepUsesTurn(pLink->m_step.relay))
 	{
 		setup.directOnly = true;
 		setup.stepAttempt = pLink->m_step.attempt;
@@ -636,7 +635,7 @@ void NetworkMesh::StartConnectionSignalling(const char* szMiddlewareID, int64_t 
 	}
 
 	DropPendingStateUpdates(remoteUserID);
-	const std::string ownTransport = GenOnlinePluginHost::Transport::GetName();
+	const std::string ownTransport = m_sharedNetwork.GetName();
 
 	// A match keeps a working link and builds the new links beside it, the first link that delivers wins.
 	const bool bInMatch = TheGameLogic != nullptr && TheGameLogic->isInInternetGame();
@@ -692,12 +691,12 @@ void NetworkMesh::StartLink(const char* szMiddlewareID, int64_t remoteUserID, ui
 			CloseForRestart(remoteUserID, existing->second, true);
 		}
 
-		const std::string ownTransport = GenOnlinePluginHost::Transport::GetName();
+		const std::string ownTransport = m_sharedNetwork.GetName();
 		const bool bTransportReady = !ownTransport.empty() && ownTransport == step.transport;
 		DropParkedSignalling(remoteUserID);
 		if (bTransportReady)
 		{
-			GenOnlinePluginHost::Transport::StartSignalling(szMiddlewareID, remoteUserID);
+			m_sharedNetwork.StartSignalling(szMiddlewareID, remoteUserID);
 		}
 		m_bUsedPluginTransport = true;
 
@@ -706,7 +705,7 @@ void NetworkMesh::StartLink(const char* szMiddlewareID, int64_t remoteUserID, ui
             std::lock_guard<std::recursive_mutex> lock(m_mapConnectionsMutex);
             auto it = m_mapConnections.find(remoteUserID);
             int previousAttempts = it != m_mapConnections.end() ? it->second.m_SignallingAttempts : 0;
-            m_mapConnections[remoteUserID] = PlayerConnection(remoteUserID, GenOnlinePluginHost::Transport::GetPeerTransportApi(), szMiddlewareID);
+            m_mapConnections[remoteUserID] = PlayerConnection(remoteUserID, m_sharedNetwork, szMiddlewareID);
             PlayerConnection& created = m_mapConnections[remoteUserID];
 
             // add attempt; carried over so the retry cap holds across re-signals
@@ -727,7 +726,7 @@ void NetworkMesh::StartLink(const char* szMiddlewareID, int64_t remoteUserID, ui
 	else
 	{
         // no relay without our TURN credentials
-        const bool bRelay = m_gns.GetConfig().StepUsesTurn(step.relay);
+        const bool bRelay = m_network->GetConfig().StepUsesTurn(step.relay);
         if (m_bAwaitingTurnCredentials && bRelay)
         {
             NetworkLog(ELogVerbosity::LOG_RELEASE, "[SIGNAL] Holding signalling with %lld until our TURN credentials arrive", remoteUserID);
@@ -781,14 +780,14 @@ void NetworkMesh::StartLink(const char* szMiddlewareID, int64_t remoteUserID, ui
         int g_nVirtualPortRemote = serviceConf.connection.use_mapped_port ? preferredPort : 0;
 
         // A connection the peer started before this side is accepted, a new connect would merge with it and break its handshake.
-        const HSteamNetConnection hHeldIncoming = m_gns.TakeHeldIncoming(remoteUserID);
+        const PeerConnectionId hHeldIncoming = m_network->TakeHeldIncoming(remoteUserID);
 
         // make a steam connection obj
-        HSteamNetConnection hSteamConnection = (hHeldIncoming != k_HSteamNetConnection_Invalid)
+        PeerConnectionId hSteamConnection = (hHeldIncoming != k_invalidPeerConnection)
             ? hHeldIncoming
-            : m_gns.Connect(remoteUserID, g_nVirtualPortRemote, bRelay, retryTimeout);
+            : m_network->Connect(remoteUserID, g_nVirtualPortRemote, bRelay, retryTimeout);
 
-        if (hSteamConnection == k_HSteamNetConnection_Invalid)
+        if (hSteamConnection == k_invalidPeerConnection)
         {
             return;
         }
@@ -807,9 +806,9 @@ void NetworkMesh::StartLink(const char* szMiddlewareID, int64_t remoteUserID, ui
         }
 
         // The setup reads the step and the retry timeouts of the new entry.
-        if (hHeldIncoming != k_HSteamNetConnection_Invalid)
+        if (hHeldIncoming != k_invalidPeerConnection)
         {
-            m_gns.AcceptHeldIncoming(hHeldIncoming, remoteUserID, GetIncomingSetup(remoteUserID));
+            m_network->AcceptHeldIncoming(hHeldIncoming, remoteUserID, GetIncomingSetup(remoteUserID));
         }
 	}
 
@@ -919,12 +918,12 @@ void NetworkMesh::TickLobbyKeys(int64_t nowMs)
 			std::vector<BYTE> packet(sizeof(ENetworkChannel) + body.size());
 			packet[0] = static_cast<BYTE>(ENetworkChannel::NETWORK_CHANNEL_KEYS);
 			memcpy(packet.data() + sizeof(ENetworkChannel), body.data(), body.size());
-			const EResult result = static_cast<EResult>(connection.SendFramed(packet.data(), packet.size(), k_nSteamNetworkingSend_ReliableNoNagle));
+			const int result = connection.SendFramed(packet.data(), packet.size(), k_peerSendReliableNoNagle);
 			if (bound && pass == 0)
 			{
-				sync.retryAnnouncement = result != k_EResultOK;
+				sync.retryAnnouncement = result != k_peerSendOK;
 			}
-			if (result != k_EResultOK)
+			if (result != k_peerSendOK)
 			{
 				NetworkLog(ELogVerbosity::LOG_RELEASE, "[KEYS] Could not send to user %lld, error %d", static_cast<long long>(entry.first), static_cast<int>(result));
 			}
@@ -1152,8 +1151,8 @@ void NetworkMesh::SendStartMessage(int64_t userID, const std::vector<uint8_t>& p
 	std::vector<uint8_t> packet;
 	packet.push_back(static_cast<uint8_t>(ENetworkChannel::NETWORK_CHANNEL_START));
 	packet.insert(packet.end(), payload.begin(), payload.end());
-	const EResult r = static_cast<EResult>(pConnection->SendFramed(packet.data(), packet.size(), k_nSteamNetworkingSend_ReliableNoNagle));
-	if (r != k_EResultOK)
+	const int r = pConnection->SendFramed(packet.data(), packet.size(), k_peerSendReliableNoNagle);
+	if (r != k_peerSendOK)
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[RUNAHEAD] Could not send the start run ahead message to user %lld, error %d", static_cast<long long>(userID), static_cast<int>(r));
 	}
@@ -1798,7 +1797,7 @@ void NetworkMesh::SetTurnCredentials(const std::string& strUsername, const std::
 	{
 		std::lock_guard<std::recursive_mutex> lock(m_mapConnectionsMutex);
 
-		m_gns.SetTurnCredentials(strUsername, strToken);
+		m_network->SetTurnCredentials(strUsername, strToken);
 
 		m_bAwaitingTurnCredentials = false;
 		vecPending.swap(m_vecSignallingAwaitingTurn);
@@ -1922,27 +1921,27 @@ bool NetworkMesh::IsRaceOpen(int64_t userID) const
 bool NetworkMesh::StartCandidate(const char* szMiddlewareID, int64_t remoteUserID, uint16_t preferredPort, const GenOnlineRealtime::ConnectionStep& step)
 {
 	PlayerConnection candidate;
-	HSteamNetConnection hHeldIncoming = k_HSteamNetConnection_Invalid;
+	PeerConnectionId hHeldIncoming = k_invalidPeerConnection;
 	if (step.IsPlugin())
 	{
-		GenOnlinePluginHost::Transport::StartSignalling(szMiddlewareID, remoteUserID);
+		m_sharedNetwork.StartSignalling(szMiddlewareID, remoteUserID);
 		m_bUsedPluginTransport = true;
-		candidate = PlayerConnection(remoteUserID, GenOnlinePluginHost::Transport::GetPeerTransportApi(), szMiddlewareID);
+		candidate = PlayerConnection(remoteUserID, m_sharedNetwork, szMiddlewareID);
 	}
 	else
 	{
-		const bool bRelay = m_gns.GetConfig().StepUsesTurn(step.relay);
+		const bool bRelay = m_network->GetConfig().StepUsesTurn(step.relay);
 		if (bRelay && m_bAwaitingTurnCredentials)
 		{
 			return false;
 		}
 		ServiceConfig& serviceConf = GenOnlineServicesManager::GetInstance()->GetServiceConfig();
 		const int virtualPortRemote = serviceConf.connection.use_mapped_port ? preferredPort : 0;
-		hHeldIncoming = m_gns.TakeHeldIncoming(remoteUserID);
-		const HSteamNetConnection hConnection = hHeldIncoming != k_HSteamNetConnection_Invalid
+		hHeldIncoming = m_network->TakeHeldIncoming(remoteUserID);
+		const PeerConnectionId hConnection = hHeldIncoming != k_invalidPeerConnection
 			? hHeldIncoming
-			: m_gns.Connect(remoteUserID, virtualPortRemote, bRelay, TheGameLogic != nullptr && TheGameLogic->isInInternetGame());
-		if (hConnection == k_HSteamNetConnection_Invalid)
+			: m_network->Connect(remoteUserID, virtualPortRemote, bRelay, TheGameLogic != nullptr && TheGameLogic->isInInternetGame());
+		if (hConnection == k_invalidPeerConnection)
 		{
 			return false;
 		}
@@ -1956,9 +1955,9 @@ bool NetworkMesh::StartCandidate(const char* szMiddlewareID, int64_t remoteUserI
 	m_mapCandidates[remoteUserID] = std::move(candidate);
 
 	// The setup reads the step of the waiting link.
-	if (hHeldIncoming != k_HSteamNetConnection_Invalid)
+	if (hHeldIncoming != k_invalidPeerConnection)
 	{
-		m_gns.AcceptHeldIncoming(hHeldIncoming, remoteUserID, GetIncomingSetup(remoteUserID));
+		m_network->AcceptHeldIncoming(hHeldIncoming, remoteUserID, GetIncomingSetup(remoteUserID));
 	}
 	return true;
 }
@@ -2388,7 +2387,7 @@ void NetworkMesh::DisconnectUser(int64_t remoteUserID)
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Dumping all Steam connections");
 	for (auto& kvPair : m_mapConnections)
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Dumped steam connection, Handle %u User %lld (%lld)", kvPair.second.GetSteamConnection(), kvPair.second.m_userID, kvPair.first);
+		NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Dumped steam connection, Handle %u User %lld (%lld)", static_cast<unsigned>(kvPair.second.GetConnectionId()), kvPair.second.m_userID, kvPair.first);
 	}
 
 	if (m_mapConnections.find(remoteUserID) != m_mapConnections.end())
@@ -2400,7 +2399,7 @@ void NetworkMesh::DisconnectUser(int64_t remoteUserID)
 			NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Closing connection %lld", remoteUserID);
 			if (!connection.UsesPluginTransport())
 			{
-				NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Steam connection handle is %u", connection.GetSteamConnection());
+				NetworkLog(ELogVerbosity::LOG_RELEASE, "[DC] Steam connection handle is %u", static_cast<unsigned>(connection.GetConnectionId()));
 			}
 
 			connection.CloseTransport("Client Disconnecting Gracefully (Got DisconnectPeer from service)");
@@ -2461,7 +2460,7 @@ void NetworkMesh::Disconnect()
 
 	if (m_bUsedPluginTransport)
 	{
-		GenOnlinePluginHost::Transport::DisconnectAll();
+		m_sharedNetwork.DisconnectAll();
 	}
 
 	// The listen socket is created unconditionally in the constructor, so it must
@@ -2469,7 +2468,7 @@ void NetworkMesh::Disconnect()
 	// owns the transport leaks the socket, and the next NetworkMesh then fails
 	// with "Already have a listen socket on P2P vport 0" - which makes
 	// IsInitialized() false and aborts the second lobby join.
-	m_gns.CloseListenSocket();
+	m_network->CloseListenSocket();
 }
 
 void NetworkMesh::TickLinkHealth(int64_t nowMs)
@@ -2543,7 +2542,7 @@ void NetworkMesh::Tick()
 		}
 	}
 
-	m_gns.Poll();
+	m_network->Poll();
 
 	const int64_t nowMs = NowSteadyMs();
 
@@ -2606,7 +2605,7 @@ void NetworkMesh::Tick()
 
 int NetworkMesh::ReceivePluginPackets(int maxPackets, const PluginPacketHandler& handler)
 {
-	return PluginPeerTransport::ReceiveShared(GenOnlinePluginHost::Transport::GetPeerTransportApi(), maxPackets,
+	return m_sharedNetwork.ReceiveShared(maxPackets,
 		[&](int64_t senderUserID, const uint8_t* pData, uint32_t numBytes, int64_t arrivalMs)
 		{
 			std::lock_guard<std::recursive_mutex> lock(m_mapConnectionsMutex);
@@ -2624,7 +2623,7 @@ int NetworkMesh::ReceivePluginPackets(int maxPackets, const PluginPacketHandler&
 
 bool NetworkMesh::HasPluginPackets() const
 {
-	return PluginPeerTransport::HasSharedPackets(GenOnlinePluginHost::Transport::GetPeerTransportApi());
+	return m_sharedNetwork.HasSharedPackets();
 }
 
 void PlayerConnection::LiteUpdateForAC()
@@ -2766,7 +2765,7 @@ void PlayerConnection::TickProbe(int64_t nowMs)
 	WriteU16(packet + 2, m_lastPeerSeq);
 	WriteU16(packet + 4, echoHoldMs);
 
-	if (SendEnveloped(ENetworkChannel::NETWORK_CHANNEL_PING, packet, sizeof(packet), k_nSteamNetworkingSend_UnreliableNoNagle) != k_EResultOK)
+	if (SendEnveloped(ENetworkChannel::NETWORK_CHANNEL_PING, packet, sizeof(packet), k_peerSendUnreliableNoNagle) != k_peerSendOK)
 	{
 		return;
 	}
@@ -2847,25 +2846,25 @@ void PlayerConnection::HandleProbe(const uint8_t* payload, size_t len, int64_t a
 }
 
 PlayerConnection::PlayerConnection(int64_t userID)
-	: m_transport(std::make_unique<GnsPeerTransport>(userID, k_HSteamNetConnection_Invalid))
+	: m_transport(PeerNetworkBackend::MakeTransport(userID, k_invalidPeerConnection))
 {
 	m_userID = userID;
 }
 
-PlayerConnection::PlayerConnection(int64_t userID, HSteamNetConnection hSteamConnection)
-	: m_transport(std::make_unique<GnsPeerTransport>(userID, hSteamConnection))
+PlayerConnection::PlayerConnection(int64_t userID, PeerConnectionId hSteamConnection)
+	: m_transport(PeerNetworkBackend::MakeTransport(userID, hSteamConnection))
 {
 	m_userID = userID;
 	
 	// no connection yet
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM CONNECTION] Attaching connection %u to user %lld", hSteamConnection, userID);
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM CONNECTION] Attaching connection %u to user %lld", static_cast<unsigned>(hSteamConnection), userID);
 
-	GnsPeerTransport::NameConnection(hSteamConnection, userID);
+	PeerNetworkBackend::NameConnection(hSteamConnection, userID);
 
 }
 
-PlayerConnection::PlayerConnection(int64_t userID, const PluginPeerTransportApi& pluginApi, const char* szMiddlewareID)
-	: m_transport(std::make_unique<PluginPeerTransport>(pluginApi, userID, szMiddlewareID))
+PlayerConnection::PlayerConnection(int64_t userID, IPeerSharedNetwork& sharedNetwork, const char* szMiddlewareID)
+	: m_transport(sharedNetwork.MakeTransport(userID, szMiddlewareID))
 {
     m_userID = userID;
 
@@ -2890,13 +2889,13 @@ int PlayerConnection::SendGamePacket(void* pBuffer, uint32_t totalDataSize)
     if (totalDataSize == 0)
     {
         NetworkLog(ELogVerbosity::LOG_RELEASE, "[GAME PACKET] Cannot send empty game packet to user %lld", m_userID);
-        return -(int)k_EResultFail;
+        return -k_peerSendFail;
     }
 
     if (pBuffer == nullptr)
     {
         NetworkLog(ELogVerbosity::LOG_RELEASE, "[GAME PACKET] Cannot send game packet with null buffer to user %lld", m_userID);
-        return -(int)k_EResultFail;
+        return -k_peerSendFail;
     }
 
 	if (!CanSend())
@@ -2905,21 +2904,21 @@ int PlayerConnection::SendGamePacket(void* pBuffer, uint32_t totalDataSize)
 		{
 			NetworkLog(ELogVerbosity::LOG_RELEASE, "[GAME PACKET] Cannot send game packet - connection is invalid for user %lld", m_userID);
 		}
-		return -(int)k_EResultFail;
+		return -k_peerSendFail;
 	}
 
 	ServiceConfig& serviceConf = GenOnlineServicesManager::GetInstance()->GetServiceConfig();
 
 	// datagram mode leaves loss repair to the game layer, the restart flag only applies to ISteamNetworkingMessages
-	int sendFlags = k_nSteamNetworkingSend_Reliable | k_nSteamNetworkingSend_AutoRestartBrokenSession; // default from last patch
+	int sendFlags = k_peerSendReliable | k_peerSendAutoRestartBrokenSession; // default from last patch
 	if (serviceConf.send.IsDatagram())
 	{
-		sendFlags = k_nSteamNetworkingSend_UnreliableNoNagle;
+		sendFlags = k_peerSendUnreliableNoNagle;
 	}
 
 	NetworkLog(ELogVerbosity::LOG_DEBUG, "[GAME PACKET] Sending msg of size %ld to user %lld\n", totalDataSize, m_userID);
 	const int r = SendEnveloped(ENetworkChannel::NETWORK_CHANNEL_GAME, static_cast<const uint8_t*>(pBuffer), totalDataSize, sendFlags);
-	if (r != k_EResultOK)
+	if (r != k_peerSendOK)
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[GAME PACKET] Failed to send, err code was %d", r);
 		return -r;
@@ -2945,9 +2944,9 @@ void PlayerConnection::SendACPacket(const void* pData, uint32_t dataLen)
     vecData[0] = (BYTE)netChannel;
 
     NetworkLog(ELogVerbosity::LOG_RELEASE, "[AC PACKET] Sending AC msg of size %ld to user %ld\n", dataLen, m_userID);
-    EResult r = static_cast<EResult>(SendFramed(vecData.data(), vecData.size(), k_nSteamNetworkingSend_Reliable));
+    const int r = SendFramed(vecData.data(), vecData.size(), k_peerSendReliable);
 
-    if (r != k_EResultOK)
+    if (r != k_peerSendOK)
     {
         NetworkLog(ELogVerbosity::LOG_RELEASE, "[AC PACKET] Failed to send, err code was %d", r);
         return;
@@ -2976,22 +2975,19 @@ void PlayerConnection::ForgetTransport()
 	m_transport->Forget();
 }
 
-HSteamNetConnection PlayerConnection::GetSteamConnection() const
+PeerConnectionId PlayerConnection::GetConnectionId() const
 {
-	if (!m_transport.Is(PeerTransportKind::Gns))
-	{
-		return k_HSteamNetConnection_Invalid;
-	}
-
-	return static_cast<const GnsPeerTransport*>(m_transport.Get())->GetHandle();
+	return m_transport->GetConnectionId();
 }
 
-void PlayerConnection::SetSteamConnection(HSteamNetConnection hSteamConnection)
+void PlayerConnection::SetConnectionId(PeerConnectionId connection)
 {
-	if (m_transport.Is(PeerTransportKind::Gns))
-	{
-		static_cast<GnsPeerTransport*>(m_transport.Get())->SetHandle(hSteamConnection);
-	}
+	m_transport->SetConnectionId(connection);
+}
+
+bool PlayerConnection::GetRemoteEndpoint(std::string& ip, uint16_t& port) const
+{
+	return m_transport->GetRemoteEndpoint(ip, port);
 }
 
 bool PlayerConnection::IsIPV4()
@@ -3184,7 +3180,7 @@ void PlayerConnection::SetDisconnected(bool bWasError, NetworkMesh* pOwningMesh,
 	// Save values we need after the callback: the callback can erase this
 	// PlayerConnection from the mesh's map (UAF), so we must not access
 	// member variables after UpdateState fires the external callback.
-	const HSteamNetConnection savedHandle = GetSteamConnection();
+	const PeerConnectionId savedHandle = GetConnectionId();
 	const int64_t savedUserID = m_userID;
 
 	// Invalidate the handle before firing the callback so any re-entrant
@@ -3198,8 +3194,8 @@ void PlayerConnection::SetDisconnected(bool bWasError, NetworkMesh* pOwningMesh,
 	}
 
 	// Use saved stack values � do NOT touch any member after this point.
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM CONNECTION] Setting connection %u to disconnected/invalid on user %lld", savedHandle, savedUserID);
-	GnsPeerTransport::NameConnection(savedHandle, savedUserID);
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[STEAM CONNECTION] Setting connection %u to disconnected/invalid on user %lld", static_cast<unsigned>(savedHandle), savedUserID);
+	PeerNetworkBackend::NameConnection(savedHandle, savedUserID);
 }
 
 int PlayerConnection::GetLatency()
@@ -3225,17 +3221,17 @@ int PlayerConnection::SendEnveloped(ENetworkChannel channel, const uint8_t* payl
 	memcpy(vecData.data() + sizeof(ENetworkChannel) + envelopeSize, payload, len);
 	vecData.resize(sizeof(ENetworkChannel) + envelopeSize + len);
 
-	EResult r = static_cast<EResult>(SendFramed(vecData.data(), vecData.size(), sendFlags));
-	if (r != k_EResultOK)
+	int r = SendFramed(vecData.data(), vecData.size(), sendFlags);
+	if (r != k_peerSendOK)
 	{
 		// once more with the same packet, it keeps its sequence number
-		r = static_cast<EResult>(SendFramed(vecData.data(), vecData.size(), sendFlags));
+		r = SendFramed(vecData.data(), vecData.size(), sendFlags);
 	}
-	if (r != k_EResultOK)
+	if (r != k_peerSendOK)
 	{
 		m_feedback.CancelEnvelope();
 	}
-	return static_cast<int>(r);
+	return r;
 }
 
 int PlayerConnection::SendFramed(const uint8_t* data, size_t len, int sendFlags)
@@ -3271,7 +3267,7 @@ void PlayerConnection::SendSelect(MeshReconnectPolicy::LinkKind kind, int attemp
 	const uint32_t wireAttempt = static_cast<uint32_t>(attempt);
 	const uint8_t frame[6] = { static_cast<uint8_t>(ENetworkChannel::NETWORK_CHANNEL_SELECT), static_cast<uint8_t>(kind),
 		static_cast<uint8_t>(wireAttempt), static_cast<uint8_t>(wireAttempt >> 8), static_cast<uint8_t>(wireAttempt >> 16), static_cast<uint8_t>(wireAttempt >> 24) };
-	const int r = SendFramed(frame, sizeof(frame), k_nSteamNetworkingSend_Reliable);
+	const int r = SendFramed(frame, sizeof(frame), k_peerSendReliable);
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "[RACE] SELECT of attempt %d to %lld over %s, result %d", attempt, m_userID, GetTransportLabel().c_str(), r);
 }
 

@@ -1,12 +1,8 @@
 #pragma once
 
 #include "GenOnlineInclude.h"
-#if defined(_WIN32)
-#include <ws2ipdef.h>
-#endif
 #include <chrono>
 #include <mutex>
-#include "GameNetwork/GenOnline/Provider/GenOnlinePluginHost.h"
 #include "GameNetwork/GenOnline/MeshConnectionTimeoutPolicy.h"
 #include "GameNetwork/GenOnline/MeshReconnectPolicy.h"
 #include "Lib/BaseType.h"
@@ -15,9 +11,7 @@
 #include "GameNetwork/GenOnline/PacketFeedback.h"
 #include "GameNetwork/GenOnline/MatchKeys.h"
 #include "GameNetwork/GenOnline/Realtime/RealtimeConnectionTimeline.h"
-#include "GameNetwork/PeerTransport/GnsPeerTransport.h"
-#include "GameNetwork/PeerTransport/PluginPeerTransport.h"
-#include "GameNetwork/PeerTransport/GnsPeerNetwork.h"
+#include "GameNetwork/PeerTransport/PeerNetwork.h"
 #include "GameNetwork/PeerTransport/PeerRouteLabel.h"
 #include "GameNetwork/GenOnline/LinkHealth.h"
 
@@ -27,15 +21,15 @@ class NetworkMesh;
 class PlayerConnection
 {
 public:
-	// A connection without an attempt behaves as a GameNetworkingSockets connection without a handle.
+	// A connection without an attempt behaves as a connection of the peer network without a number.
  	PlayerConnection()
-		: m_transport(std::make_unique<GnsPeerTransport>(-1, k_HSteamNetConnection_Invalid))
+		: m_transport(PeerNetworkBackend::MakeTransport(-1, k_invalidPeerConnection))
  	{
  	}
 
 	explicit PlayerConnection(int64_t userID);	///< A connection to the user without an attempt.
-	PlayerConnection(int64_t userID, HSteamNetConnection hSteamConnection);
-	PlayerConnection(int64_t userID, const PluginPeerTransportApi& pluginApi, const char* szMiddlewareID);
+	PlayerConnection(int64_t userID, PeerConnectionId connection);	///< A numbered connection of the peer network.
+	PlayerConnection(int64_t userID, IPeerSharedNetwork& sharedNetwork, const char* szMiddlewareID);
 
 	EConnectionState GetState() const { return m_State; }
 
@@ -102,9 +96,11 @@ public:
 	/// The route label with the IP version of a GNS connection for the dev view, see PeerPathLabel.
 	std::string GetPathLabel() const;
 
-	// The GameNetworkingSockets handle of the connection, invalid on another transport.
-	HSteamNetConnection GetSteamConnection() const;
-	void SetSteamConnection(HSteamNetConnection hSteamConnection);	///< Has no effect on another transport.
+	// The number the peer network gives the connection, invalid on a transport whose network numbers none.
+	PeerConnectionId GetConnectionId() const;
+	void SetConnectionId(PeerConnectionId connection);	///< Has no effect on a transport whose network numbers none.
+	/// The address of the peer, false when it is unknown or the route goes through a relay.
+	bool GetRemoteEndpoint(std::string& ip, uint16_t& port) const;
 
 	void UpdateState(EConnectionState newState, NetworkMesh* pOwningMesh);
 	void SetDisconnected(bool bWasError, NetworkMesh* pOwningMesh, bool bIsRetrying);
@@ -189,7 +185,7 @@ struct QueuedGamePacket
 	int64_t m_userID = -1;
 };
 
-// Runs the process-wide GameNetworkingSockets library with the Generals Online settings and listener.
+// Runs the peer network backend of the build with the Generals Online settings and listener.
 class NetworkMeshLibrary
 {
 public:
@@ -200,9 +196,9 @@ public:
 	// Tears the library down. Safe to call when not initialized.
 	static void Shutdown();
 
-	static bool IsInitialized() { return GnsPeerLibrary::IsInitialized(); }
+	static bool IsInitialized() { return PeerNetworkBackend::IsInitialized(); }
 
-	// Drives SteamNetworkingSockets()->RunCallbacks(), independent of NetworkMesh lifetime.
+	// Runs the connection callbacks of the backend, independent of NetworkMesh lifetime.
 	static void Tick();
 };
 
@@ -289,7 +285,7 @@ public:
 	bool HasPluginPackets() const;	///< True when the shared plugin queue holds a packet.
 
 	// The timeouts and the ICE settings of the step of the pair for an incoming connection before it is accepted.
-	GnsIncomingSetup GetIncomingSetup(int64_t userID);
+	PeerIncomingSetup GetIncomingSetup(int64_t userID);
 	void StartConnectionSignalling(const char* szMiddlewareID, int64_t remoteUserID, uint16_t preferredPort, const GenOnlineRealtime::ConnectionStep& step);
 
 	// Ends the open attempt of a timed step, reports it failed when bReport is set and asks the hub for the next step then.
@@ -307,7 +303,7 @@ public:
 	// false if construction failed; callers must not use a mesh that failed to initialize.
 	bool IsInitialized() const { return m_bInitialized; }
 
-	GnsPeerNetwork& GetGnsNetwork() { return m_gns; }
+	IPeerNetwork& GetPeerNetwork() { return *m_network; }
 
 	std::map<int64_t, PlayerConnection>& GetAllConnections()
 	{
@@ -332,7 +328,7 @@ public:
 	{
 		return m_mapCandidates;
 	}
-	/// The key the GameNetworkingSockets listener files a waiting link under, it never equals a user id.
+	/// The key the peer network listener files a waiting link under, it never equals a user id.
 	static int64_t CandidateKey(int64_t userID) { return -userID - 1; }
 	PlayerConnection& ConnectionForKey(int64_t key);
 	/// Takes a link that ended while its pair races, false when the normal disconnect handling applies.
@@ -399,7 +395,8 @@ private:
 	std::mutex m_pendingStateUpdatesMutex;
 	std::vector<std::pair<int64_t, EConnectionState>> m_vecPendingStateUpdates;
 
-	GnsPeerNetwork m_gns;	///< The listen socket, the custom signalling and the GameNetworkingSockets settings of this lobby.
+	std::unique_ptr<IPeerNetwork> m_network;	///< The peer network of this lobby, never empty.
+	IPeerSharedNetwork& m_sharedNetwork;	///< The network of the plugin steps of the connection order.
 
 	bool m_bDisconnected = false;
 

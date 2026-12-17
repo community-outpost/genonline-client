@@ -232,7 +232,7 @@ static const wchar_t* netRelaySetting()
 	{
 		return L"auto (service setting unavailable)";
 	}
-	return GnsNetworkConfig::ResolveRelayOnly(manager->GetServiceConfig().connection.relay_only, -1)
+	return PeerNetworkConfig::ResolveRelayOnly(manager->GetServiceConfig().connection.relay_only, -1)
 		? L"auto (service requires relay)" : L"auto (service allows direct connections)";
 }
 
@@ -252,7 +252,7 @@ static const wchar_t* netGnsIceSetting()
 	{
 		return L"auto (service setting unavailable)";
 	}
-	switch (GnsNetworkConfig::ResolveIceImplementation(manager->GetServiceConfig().connection.ice_engine, -1))
+	switch (PeerNetworkConfig::ResolveIceImplementation(manager->GetServiceConfig().connection.ice_engine, -1))
 	{
 	case 0: return L"auto (service selects the library default)";
 	case 1: return L"auto (service selects native)";

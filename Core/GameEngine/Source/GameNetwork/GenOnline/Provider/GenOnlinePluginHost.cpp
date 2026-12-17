@@ -35,6 +35,7 @@
 #include "GameNetwork/GenOnline/Realtime/RealtimeAnticheatReport.h"
 #include "GameNetwork/GenOnline/Realtime/RealtimeMessages.h"
 #include "GameNetwork/PeerTransport/PeerRouteLabel.h"
+#include "GameNetwork/PeerTransport/PluginPeerTransport.h"
 
 #include <chrono>
 #include <cstddef>
