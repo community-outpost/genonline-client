@@ -26,6 +26,7 @@ list(APPEND GAMEENGINE_SRC
     Include/Common/LocalApiReaders.h
     Include/Common/LocalApiQuery.h
     Include/Common/StatsUploader.h
+    Include/GameClient/GenOnlineAssetWarmer.h
     Include/GameClient/GenOnlineInGamePanel.h
     Include/GameClient/GenOnlineChatWrap.h
     Include/GameClient/GenOnlineContextMenu.h
@@ -129,6 +130,7 @@ list(APPEND GAMEENGINE_SRC
     Source/GameClient/GUI/MapSelectList.cpp
     Source/GameClient/MapCacheJson.cpp
     Source/GameClient/MapPreviewIcons.cpp
+    Source/GameClient/GenOnlineAssetWarmer.cpp
     Source/GameNetwork/ConnectionStats.cpp
     Source/GameNetwork/Online/GameSpy/BuddyThread.cpp
     Source/GameNetwork/Online/GameSpy/GSConfig.cpp
