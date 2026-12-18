@@ -7,6 +7,7 @@
 #if !defined(GGC_RENDER_BACKEND_BGFX)
 extern "C" bool GenOnlineD3D8To9ShouldLogFailure(unsigned int count);
 extern "C" unsigned int GenOnlineD3D8To9ClampLod(unsigned int width, unsigned int height, unsigned int levels, unsigned int lod, unsigned int blockSize);
+extern "C" void GenOnlineD3D8To9ComputeViewportRect(unsigned int windowWidth, unsigned int windowHeight, unsigned int gameWidth, unsigned int gameHeight, long *outLeft, long *outTop, long *outRight, long *outBottom);
 
 TEST(GenOnlineRenderBackend, LogsTheFirstFailuresAndThenEvery256th)
 {
@@ -45,6 +46,42 @@ TEST(GenOnlineRenderBackend, LodKeepsWholeBlocksForCompressedTextures)
 	EXPECT_EQ(2u, GenOnlineD3D8To9ClampLod(64, 16, 7, 3, 4));
 	// A top level that is no whole block keeps it.
 	EXPECT_EQ(0u, GenOnlineD3D8To9ClampLod(6, 6, 2, 1, 4));
+}
+
+TEST(GenOnlineRenderBackend, BorderlessViewportPillarboxesWiderMonitor)
+{
+	long left = 0, top = 0, right = 0, bottom = 0;
+	GenOnlineD3D8To9ComputeViewportRect(7680, 2160, 3840, 2160, &left, &top, &right, &bottom);
+	EXPECT_EQ(1920, left);
+	EXPECT_EQ(0, top);
+	EXPECT_EQ(5760, right);
+	EXPECT_EQ(2160, bottom);
+
+	GenOnlineD3D8To9ComputeViewportRect(5120, 1440, 2560, 1440, &left, &top, &right, &bottom);
+	EXPECT_EQ(1280, left);
+	EXPECT_EQ(0, top);
+	EXPECT_EQ(3840, right);
+	EXPECT_EQ(1440, bottom);
+}
+
+TEST(GenOnlineRenderBackend, BorderlessViewportLetterboxesTallerMonitor)
+{
+	long left = 0, top = 0, right = 0, bottom = 0;
+	GenOnlineD3D8To9ComputeViewportRect(1920, 1200, 1920, 1080, &left, &top, &right, &bottom);
+	EXPECT_EQ(0, left);
+	EXPECT_EQ(60, top);
+	EXPECT_EQ(1920, right);
+	EXPECT_EQ(1140, bottom);
+}
+
+TEST(GenOnlineRenderBackend, BorderlessViewportFillsMatchingAspect)
+{
+	long left = 0, top = 0, right = 0, bottom = 0;
+	GenOnlineD3D8To9ComputeViewportRect(7680, 2160, 7680, 2160, &left, &top, &right, &bottom);
+	EXPECT_EQ(0, left);
+	EXPECT_EQ(0, top);
+	EXPECT_EQ(7680, right);
+	EXPECT_EQ(2160, bottom);
 }
 
 #endif

@@ -38,7 +38,9 @@
 #include "Common/LocalFileSystem.h"
 #include "GameClient/GameClient.h"
 #if defined(GENONLINE)
+#include <algorithm>
 #include "GameClient/Display.h"
+#include "GameNetwork/GenOnline/GenOnlineClientOptions.h"
 #endif
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
@@ -360,12 +362,25 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 	}
 
 #if defined(GENONLINE)
-	// GenOnline @feature arcticdolphin 22/11/2026 Borderless fullscreen stretches a smaller back buffer over the monitor, so window pixels map back to game pixels.
+	// GenOnline @feature peterfares 13/12/2026 Borderless fullscreen may pillarbox or letterbox a smaller back buffer over the monitor, so window pixels map relative to the active viewport back to game pixels.
 	RECT client;
 	if (TheDisplay && ::GetClientRect(ApplicationHWnd, &client) && client.right > 0 && client.bottom > 0)
 	{
-		result->pos.x = result->pos.x * (Int)TheDisplay->getWidth() / client.right;
-		result->pos.y = result->pos.y * (Int)TheDisplay->getHeight() / client.bottom;
+		const Int gameW = static_cast<Int>(TheDisplay->getWidth());
+		const Int gameH = static_cast<Int>(TheDisplay->getHeight());
+		if (gameW > 0 && gameH > 0)
+		{
+			const GenOnlineClientOptions::LetterboxViewport vp = GenOnlineClientOptions::ComputeLetterboxViewport(client.right, client.bottom, gameW, gameH);
+			const Int vpW = vp.right - vp.left;
+			const Int vpH = vp.bottom - vp.top;
+			if (vpW > 0 && vpH > 0)
+			{
+				const Int relX = std::clamp<Int>(result->pos.x - vp.left, 0, vpW - 1);
+				const Int relY = std::clamp<Int>(result->pos.y - vp.top, 0, vpH - 1);
+				result->pos.x = static_cast<Int>(static_cast<long long>(relX) * gameW / vpW);
+				result->pos.y = static_cast<Int>(static_cast<long long>(relY) * gameH / vpH);
+			}
+		}
 	}
 #endif
 
@@ -590,6 +605,19 @@ void Win32Mouse::capture()
 
 	RECT rect;
 	::GetClientRect(ApplicationHWnd, &rect);
+
+#if defined(GENONLINE)
+	// GenOnline @feature peterfares 13/12/2026 Clip the cursor to the active pillarboxed or letterboxed viewport so edge scrolling hits the game edges instead of black bars.
+	if (TheDisplay && rect.right > 0 && rect.bottom > 0 && TheDisplay->getWidth() > 0 && TheDisplay->getHeight() > 0)
+	{
+		const GenOnlineClientOptions::LetterboxViewport vp = GenOnlineClientOptions::ComputeLetterboxViewport(
+			rect.right, rect.bottom, static_cast<int>(TheDisplay->getWidth()), static_cast<int>(TheDisplay->getHeight()));
+		rect.left = vp.left;
+		rect.top = vp.top;
+		rect.right = vp.right;
+		rect.bottom = vp.bottom;
+	}
+#endif
 
 	POINT leftTop;
 	leftTop.x = rect.left;

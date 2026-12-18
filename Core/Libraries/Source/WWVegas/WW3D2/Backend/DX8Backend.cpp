@@ -576,6 +576,28 @@ void Renderer::Set_Gamma(float gamma, float bright, float contrast, bool calibra
     DX8Wrapper::Set_Gamma(gamma, bright, contrast, calibrate, uselimit);
 }
 
+void Renderer::Set_Present_Letterbox(bool enabled, float aspectW, float aspectH)
+{
+    (void)enabled;
+    (void)aspectW;
+    (void)aspectH;
+}
+
+bool Renderer::Is_Present_Letterbox_Active()
+{
+    return false;
+}
+
+void Renderer::Get_Present_Viewport(int &swapW, int &swapH, int &offsetX, int &offsetY, int &contentW, int &contentH)
+{
+    swapW = 0;
+    swapH = 0;
+    offsetX = 0;
+    offsetY = 0;
+    contentW = 0;
+    contentH = 0;
+}
+
 void Renderer::Begin_Scene()
 {
     DX8Wrapper::Begin_Scene();

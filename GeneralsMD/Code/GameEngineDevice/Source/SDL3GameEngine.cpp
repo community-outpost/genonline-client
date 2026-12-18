@@ -52,6 +52,7 @@
 #include "MilesAudioDevice/MilesAudioManager.h"
 #endif
 #if defined(GENONLINE)
+#include "GameNetwork/GenOnline/GenOnlineClientOptions.h"
 #include "../GenOnlineInit.h"
 #endif
 #include "SDL3Device/GameClient/SDL3Keyboard.h"
@@ -437,6 +438,13 @@ void SDL3GameEngine::handleWindowEvent(const SDL_WindowEvent &event)
 		{
 			s_lastW = w;
 			s_lastH = h;
+#if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
+			// GenOnline @feature peterfares 15/12/2026 Borderless keeps the computed aspect resolution instead of expanding to the full pixel size.
+			if (TheDisplay != NULL && !TheDisplay->getWindowed() && GenOnlineServicesManager::Settings.Render_UseBorderless())
+			{
+				GenOnlineClientOptions::ComputeBorderlessResolution(w, h, GenOnlineServicesManager::Settings.Render_BorderlessAspect(), w, h);
+			}
+#endif
 			if (TheDisplay != NULL && (w != (Int)TheDisplay->getWidth() || h != (Int)TheDisplay->getHeight()))
 			{
 				if (TheDisplay->setDisplayMode(w, h, TheDisplay->getBitDepth(), TheDisplay->getWindowed()))
@@ -457,7 +465,24 @@ void SDL3GameEngine::handleWindowEvent(const SDL_WindowEvent &event)
 			}
 		}
 #endif
+#if defined(GENONLINE)
+		// GenOnline @feature peterfares 15/12/2026 Refresh cursor capture when the window pixel size changes so borderless mouse clamping follows the new viewport.
+		if (TheMouse != NULL)
+		{
+			TheMouse->refreshCursorCapture();
+		}
+#endif
 	}
+#if defined(GENONLINE)
+	else if (event.type == SDL_EVENT_WINDOW_RESIZED)
+	{
+		// GenOnline @feature peterfares 15/12/2026 Refresh cursor capture when the window resizes so borderless mouse clamping follows the new viewport.
+		if (TheMouse != NULL)
+		{
+			TheMouse->refreshCursorCapture();
+		}
+	}
+#endif
 	else if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
 	{
 		setIsActive(false);

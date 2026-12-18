@@ -190,7 +190,7 @@ bool Direct3DDevice8::PrepareGammaPass(const D3DSURFACE_DESC &BackBufferDesc)
 	return true;
 }
 
-void Direct3DDevice8::ApplyGammaPass()
+void Direct3DDevice8::ApplyGammaPass(const RECT *TargetRect)
 {
 	if (GammaRampIsIdentity || GammaPassUnsupported)
 		return;
@@ -199,15 +199,30 @@ void Direct3DDevice8::ApplyGammaPass()
 	if (FAILED(ProxyInterface->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &BackBuffer)))
 		return;
 
-	D3DSURFACE_DESC Desc = {};
-	IDirect3DSurface9 *Scene = nullptr;
-	if (FAILED(BackBuffer->GetDesc(&Desc)) || !PrepareGammaPass(Desc) || FAILED(GammaSceneTexture->GetSurfaceLevel(0, &Scene)))
+	D3DSURFACE_DESC BackDesc = {};
+	if (FAILED(BackBuffer->GetDesc(&BackDesc)))
 	{
 		BackBuffer->Release();
 		return;
 	}
 
-	HRESULT hr = ProxyInterface->StretchRect(BackBuffer, nullptr, Scene, nullptr, D3DTEXF_NONE);
+	RECT ActiveRect = { 0, 0, static_cast<LONG>(BackDesc.Width), static_cast<LONG>(BackDesc.Height) };
+	if (TargetRect != nullptr && TargetRect->right > TargetRect->left && TargetRect->bottom > TargetRect->top)
+		ActiveRect = *TargetRect;
+
+	D3DSURFACE_DESC Desc = BackDesc;
+	Desc.Width = static_cast<UINT>(ActiveRect.right - ActiveRect.left);
+	Desc.Height = static_cast<UINT>(ActiveRect.bottom - ActiveRect.top);
+
+	IDirect3DSurface9 *Scene = nullptr;
+	if (!PrepareGammaPass(Desc) || FAILED(GammaSceneTexture->GetSurfaceLevel(0, &Scene)))
+	{
+		BackBuffer->Release();
+		return;
+	}
+
+	const RECT *SourceRect = TargetRect != nullptr ? &ActiveRect : nullptr;
+	HRESULT hr = ProxyInterface->StretchRect(BackBuffer, SourceRect, Scene, nullptr, D3DTEXF_NONE);
 	Scene->Release();
 	if (FAILED(hr))
 	{
@@ -227,7 +242,7 @@ void Direct3DDevice8::ApplyGammaPass()
 	{
 		ProxyInterface->SetRenderTarget(0, BackBuffer);
 		ProxyInterface->SetDepthStencilSurface(nullptr);
-		const D3DVIEWPORT9 Viewport = { 0, 0, Desc.Width, Desc.Height, 0.0f, 1.0f };
+		const D3DVIEWPORT9 Viewport = { static_cast<DWORD>(ActiveRect.left), static_cast<DWORD>(ActiveRect.top), Desc.Width, Desc.Height, 0.0f, 1.0f };
 		ProxyInterface->SetViewport(&Viewport);
 
 		ProxyInterface->SetVertexShader(nullptr);
@@ -260,13 +275,15 @@ void Direct3DDevice8::ApplyGammaPass()
 		}
 
 		// Pretransformed vertices sit half a pixel up and left so each texel lands on its own pixel.
-		const float Right = static_cast<float>(Desc.Width) - 0.5f;
-		const float Bottom = static_cast<float>(Desc.Height) - 0.5f;
+		const float Left = static_cast<float>(ActiveRect.left) - 0.5f;
+		const float Top = static_cast<float>(ActiveRect.top) - 0.5f;
+		const float Right = static_cast<float>(ActiveRect.right) - 0.5f;
+		const float Bottom = static_cast<float>(ActiveRect.bottom) - 0.5f;
 		const GammaPassVertex Quad[4] =
 		{
-			{ -0.5f, -0.5f, 0.0f, 1.0f, 0.0f, 0.0f },
-			{ Right, -0.5f, 0.0f, 1.0f, 1.0f, 0.0f },
-			{ -0.5f, Bottom, 0.0f, 1.0f, 0.0f, 1.0f },
+			{ Left, Top, 0.0f, 1.0f, 0.0f, 0.0f },
+			{ Right, Top, 0.0f, 1.0f, 1.0f, 0.0f },
+			{ Left, Bottom, 0.0f, 1.0f, 0.0f, 1.0f },
 			{ Right, Bottom, 0.0f, 1.0f, 1.0f, 1.0f },
 		};
 		hr = ProxyInterface->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, Quad, sizeof(GammaPassVertex));

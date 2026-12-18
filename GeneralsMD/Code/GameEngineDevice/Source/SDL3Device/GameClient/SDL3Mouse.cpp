@@ -33,6 +33,7 @@
 #include "WW3D2/texture.h"
 
 static void MapDisplayPointToSDLPoint(Int displayX, Int displayY, float *rawX, float *rawY);
+static void ApplySDLMouseConfineRect(SDL_Window *window);
 
 // Retail cursor art marks transparent texels with magenta (255,0,255); tolerances
 // absorb texture compression. Channels at or below the noise threshold count as black.
@@ -273,11 +274,16 @@ void SDL3Mouse::capture()
 	// is a debug escape hatch to turn the grab off.
 	if (TheSDL3Window != NULL && !GgcFlags::Enabled(GgcFlag_DisableMouseGrab))
 	{
+		ApplySDLMouseConfineRect(TheSDL3Window);
 		SDL_SetWindowMouseGrab(TheSDL3Window, true);
 		onCursorCaptured(SDL_GetWindowMouseGrab(TheSDL3Window) ? TRUE : FALSE);
 	}
 	else
 	{
+		if (TheSDL3Window != NULL)
+		{
+			SDL_SetWindowMouseRect(TheSDL3Window, nullptr);
+		}
 		onCursorCaptured(FALSE);
 	}
 }
@@ -286,6 +292,7 @@ void SDL3Mouse::releaseCapture()
 {
 	if (TheSDL3Window != NULL)
 	{
+		SDL_SetWindowMouseRect(TheSDL3Window, nullptr);
 		SDL_SetWindowMouseGrab(TheSDL3Window, false);
 	}
 	onCursorCaptured(FALSE);
@@ -340,12 +347,59 @@ static Bool GetSDLWindowSize(SDL_Window *window, Int *width, Int *height)
 	return TRUE;
 }
 
-static void GetLetterboxContentRect(Int windowWidth, Int windowHeight, Int *offsetX, Int *offsetY, Int *contentWidth, Int *contentHeight)
+static void GetLetterboxContentRect(Int windowWidth, Int windowHeight, float *offsetX, float *offsetY, float *contentWidth, float *contentHeight)
 {
-	*offsetX = 0;
-	*offsetY = 0;
-	*contentWidth = windowWidth;
-	*contentHeight = windowHeight;
+	*offsetX = 0.0f;
+	*offsetY = 0.0f;
+	*contentWidth = static_cast<float>(windowWidth);
+	*contentHeight = static_cast<float>(windowHeight);
+
+	Int swapW = 0;
+	Int swapH = 0;
+	Int offX = 0;
+	Int offY = 0;
+	Int cw = 0;
+	Int ch = 0;
+	Renderer::Get_Present_Viewport(swapW, swapH, offX, offY, cw, ch);
+	if (swapW > 0 && swapH > 0 && cw > 0 && ch > 0)
+	{
+		const float scaleX = static_cast<float>(windowWidth) / static_cast<float>(swapW);
+		const float scaleY = static_cast<float>(windowHeight) / static_cast<float>(swapH);
+		*offsetX = static_cast<float>(offX) * scaleX;
+		*offsetY = static_cast<float>(offY) * scaleY;
+		*contentWidth = static_cast<float>(cw) * scaleX;
+		*contentHeight = static_cast<float>(ch) * scaleY;
+	}
+}
+
+static void ApplySDLMouseConfineRect(SDL_Window *window)
+{
+	Int windowWidth = 0;
+	Int windowHeight = 0;
+	if (!GetSDLWindowSize(window, &windowWidth, &windowHeight))
+	{
+		return;
+	}
+
+	float offsetX = 0.0f;
+	float offsetY = 0.0f;
+	float contentWidth = 0.0f;
+	float contentHeight = 0.0f;
+	GetLetterboxContentRect(windowWidth, windowHeight, &offsetX, &offsetY, &contentWidth, &contentHeight);
+
+	const Int rx = std::clamp<Int>(static_cast<Int>(std::lround(offsetX)), 0, windowWidth);
+	const Int ry = std::clamp<Int>(static_cast<Int>(std::lround(offsetY)), 0, windowHeight);
+	const Int rw = std::clamp<Int>(static_cast<Int>(std::lround(contentWidth)), 0, windowWidth - rx);
+	const Int rh = std::clamp<Int>(static_cast<Int>(std::lround(contentHeight)), 0, windowHeight - ry);
+	if (rw > 0 && rh > 0 && (rx > 0 || ry > 0 || rw < windowWidth || rh < windowHeight))
+	{
+		const SDL_Rect rect = { rx, ry, rw, rh };
+		SDL_SetWindowMouseRect(window, &rect);
+	}
+	else
+	{
+		SDL_SetWindowMouseRect(window, nullptr);
+	}
 }
 
 static void MapSDLPointToDisplayPoint(float rawX, float rawY, Uint32 windowID, Int *displayX, Int *displayY)
@@ -378,14 +432,14 @@ static void MapSDLPointToDisplayPoint(float rawX, float rawY, Uint32 windowID, I
 	// game is drawn in a centered sub-rect of the window. Subtract the bar offset and map against the
 	// content size so pointer coordinates land in the rendered area; clicks in the bars map outside
 	// the display bounds and are ignored downstream.
-	Int offsetX;
-	Int offsetY;
-	Int contentWidth;
-	Int contentHeight;
+	float offsetX;
+	float offsetY;
+	float contentWidth;
+	float contentHeight;
 	GetLetterboxContentRect(windowWidth, windowHeight, &offsetX, &offsetY, &contentWidth, &contentHeight);
 
-	*displayX = static_cast<Int>(std::lround((rawX - static_cast<float>(offsetX)) * static_cast<float>(displayWidth) / static_cast<float>(contentWidth)));
-	*displayY = static_cast<Int>(std::lround((rawY - static_cast<float>(offsetY)) * static_cast<float>(displayHeight) / static_cast<float>(contentHeight)));
+	*displayX = static_cast<Int>(std::lround((rawX - offsetX) * static_cast<float>(displayWidth) / contentWidth));
+	*displayY = static_cast<Int>(std::lround((rawY - offsetY) * static_cast<float>(displayHeight) / contentHeight));
 }
 
 static void MapDisplayPointToSDLPoint(Int displayX, Int displayY, float *rawX, float *rawY)
@@ -415,14 +469,14 @@ static void MapDisplayPointToSDLPoint(Int displayX, Int displayY, float *rawX, f
 
 	// Mirror the letterbox mapping in MapSDLPointToDisplayPoint: scale by the content size and add the
 	// bar offset so a warped cursor lands in the rendered sub-rect.
-	Int offsetX;
-	Int offsetY;
-	Int contentWidth;
-	Int contentHeight;
+	float offsetX;
+	float offsetY;
+	float contentWidth;
+	float contentHeight;
 	GetLetterboxContentRect(windowWidth, windowHeight, &offsetX, &offsetY, &contentWidth, &contentHeight);
 
-	*rawX = static_cast<float>(displayX) * static_cast<float>(contentWidth) / static_cast<float>(displayWidth) + static_cast<float>(offsetX);
-	*rawY = static_cast<float>(displayY) * static_cast<float>(contentHeight) / static_cast<float>(displayHeight) + static_cast<float>(offsetY);
+	*rawX = static_cast<float>(displayX) * contentWidth / static_cast<float>(displayWidth) + offsetX;
+	*rawY = static_cast<float>(displayY) * contentHeight / static_cast<float>(displayHeight) + offsetY;
 }
 
 void SDL3Mouse::addSDL3MotionEvent(const SDL_MouseMotionEvent &event)

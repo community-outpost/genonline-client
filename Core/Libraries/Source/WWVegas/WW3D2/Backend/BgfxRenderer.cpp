@@ -1037,6 +1037,21 @@ void Renderer::Set_Gamma(float gamma, float bright, float contrast, bool calibra
     BgfxBackend::Set_Gamma(gamma, bright, contrast, uselimit);
 }
 
+void Renderer::Set_Present_Letterbox(bool enabled, float aspectW, float aspectH)
+{
+    BgfxBackend::Set_Present_Letterbox(enabled, aspectW, aspectH);
+}
+
+bool Renderer::Is_Present_Letterbox_Active()
+{
+    return BgfxBackend::Is_Present_Letterbox_Active();
+}
+
+void Renderer::Get_Present_Viewport(int &swapW, int &swapH, int &offsetX, int &offsetY, int &contentW, int &contentH)
+{
+    BgfxBackend::Get_Present_Viewport(swapW, swapH, offsetX, offsetY, contentW, contentH);
+}
+
 void Renderer::Begin_Scene()
 {
     BgfxBackend::Begin_Scene();
