@@ -110,6 +110,7 @@ static void drawFramerateBar();
 #include "WW3D2/rddesc.h"
 #if defined(GENONLINE)
 #include "WW3D2/dx8wrapper.h"
+#include "GameNetwork/GenOnline/GenOnlineClientOptions.h"
 #include "GameNetwork/GenOnline/GenOnlineInit.h"
 #include "Common/GameEngine.h"
 #endif
@@ -1245,12 +1246,18 @@ void W3DDisplay::init()
 		// GenOnline @feature arcticdolphin 03/12/2026 The vsync setting of settings.client.json is in place before the first device is created.
 		DX8Wrapper::Set_GenOnline_VSync(GenOnlineServicesManager::Settings.Graphics_VSync());
 		// GenOnline @feature arcticdolphin 01/12/2026 Borderless runs at the desktop resolution of its monitor.
+		// GenOnline @feature peterfares 13/12/2026 Borderless may pillarbox or letterbox to the chosen borderless aspect ratio.
 		if (!TheGlobalData->m_windowed && DX8Wrapper::Is_GenOnline_Borderless())
 		{
 			MONITORINFO monitor = {sizeof(MONITORINFO)};
 			::GetMonitorInfo(::MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTOPRIMARY), &monitor);
-			TheWritableGlobalData->m_xResolution = monitor.rcMonitor.right - monitor.rcMonitor.left;
-			TheWritableGlobalData->m_yResolution = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+			const int monitorW = monitor.rcMonitor.right - monitor.rcMonitor.left;
+			const int monitorH = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+			int targetW = monitorW;
+			int targetH = monitorH;
+			GenOnlineClientOptions::ComputeBorderlessResolution(monitorW, monitorH, GenOnlineServicesManager::Settings.Render_BorderlessAspect(), targetW, targetH);
+			TheWritableGlobalData->m_xResolution = targetW;
+			TheWritableGlobalData->m_yResolution = targetH;
 		}
 #endif
 #if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
