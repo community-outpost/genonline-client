@@ -302,6 +302,8 @@ public:
 	Color					m_color;					///< colour of the pinging player, for the name above the marker
 	UnsignedInt			m_startFrame;			///< frame the ping was created on
 	UnsignedInt			m_expireFrame;		///< frame the ping disappears on
+	UnsignedInt			m_seenFrames;		///< logic frames the ping spent in the view of the local player
+	UnsignedInt			m_lastUpdateFrame;	///< frame the time in view was last counted on
 	DisplayString*	m_label;					///< name of the pinging player, drawn above the marker
 };
 

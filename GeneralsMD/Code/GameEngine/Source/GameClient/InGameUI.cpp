@@ -6277,7 +6277,9 @@ void InGameUI::clearFloatingText()
 // MAP PINGS //////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-static const Real PING_SECONDS_TO_LIVE = 5.0f;
+static const Real PING_SECONDS_TO_LIVE = 30.0f;
+static const UnsignedInt PING_FRAMES_IN_VIEW = LOGICFRAMES_PER_SECOND * 5;	///< a ping leaves once it was in the view of the local player this long
+static const UnsignedInt PING_FADE_FRAMES = LOGICFRAMES_PER_SECOND;
 static const Int  PING_MAX_ACTIVE = 32;					///< older pings are retired once this many are on screen
 static const Real PING_RING_MAX_RADIUS = 36.0f;	///< in screen pixels
 static const Real PING_RING_PULSE_FRAMES = (Real)LOGICFRAMES_PER_SECOND * 0.8f;
@@ -6391,6 +6393,7 @@ Bool InGameUI::addPing(const Coord3D* pos, UiPingType type, Int pingingPlayerInd
 	ping->m_type = type;
 	ping->m_color = pingingPlayer->getPlayerColor();
 	ping->m_startFrame = now;
+	ping->m_lastUpdateFrame = now;
 	ping->m_expireFrame = ping->m_startFrame + REAL_TO_UNSIGNEDINT((Real)LOGICFRAMES_PER_SECOND * PING_SECONDS_TO_LIVE);
 
 	// the chat line names the ping, so the marker only names the player
@@ -6411,7 +6414,12 @@ void InGameUI::updatePings()
 	for (UiPingListIt it = m_pingList.begin(); it != m_pingList.end();)
 	{
 		UiPingData* ping = *it;
-		if (now >= ping->m_expireFrame)
+		ICoord2D screen;
+		if (now > ping->m_lastUpdateFrame && TheTacticalView != nullptr && TheTacticalView->worldToScreen(&ping->m_worldPos, &screen))
+			ping->m_seenFrames += now - ping->m_lastUpdateFrame;
+		ping->m_lastUpdateFrame = now;
+
+		if (now >= ping->m_expireFrame || ping->m_seenFrames >= PING_FRAMES_IN_VIEW)
 		{
 			it = m_pingList.erase(it);
 			delete ping;
@@ -6443,12 +6451,13 @@ void InGameUI::drawPings()
 			continue;
 
 		const Real elapsedFrames = (Real)(now - ping->m_startFrame);
-		const Real lifeFraction = elapsedFrames / (Real)(ping->m_expireFrame - ping->m_startFrame);
-
-		// fade out over the last quarter of the lifetime
+		// fade out over the last second of the lifetime or of the time in view, whichever ends first
+		const UnsignedInt lifeLeft = ping->m_expireFrame > now ? ping->m_expireFrame - now : 0;
+		const UnsignedInt viewLeft = PING_FRAMES_IN_VIEW > ping->m_seenFrames ? PING_FRAMES_IN_VIEW - ping->m_seenFrames : 0;
+		const UnsignedInt framesLeft = lifeLeft < viewLeft ? lifeLeft : viewLeft;
 		UnsignedByte a = 255;
-		if (lifeFraction > 0.75f)
-			a = (UnsignedByte)(255.0f * (1.0f - lifeFraction) * 4.0f);
+		if (framesLeft < PING_FADE_FRAMES)
+			a = (UnsignedByte)(255 * framesLeft / PING_FADE_FRAMES);
 
 		const Int* rgb = PingColours[ping->m_type];
 		const Color pingColor = GameMakeColor(rgb[0], rgb[1], rgb[2], a);
@@ -6802,6 +6811,8 @@ UiPingData::UiPingData()
 	m_color = 0;
 	m_startFrame = 0;
 	m_expireFrame = 0;
+	m_seenFrames = 0;
+	m_lastUpdateFrame = 0;
 	m_label = TheDisplayStringManager->newDisplayString();
 }
 
