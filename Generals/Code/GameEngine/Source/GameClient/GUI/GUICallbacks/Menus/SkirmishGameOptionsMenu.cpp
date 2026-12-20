@@ -864,7 +864,13 @@ void positionStartSpots( AsciiString mapName, GameWindow *buttonMapStartPosition
 
 		AsciiString waypointName;
 		Int i = 0;
-		for(; i < mmd.m_numPlayers && mmd.m_isMultiplayer; ++i )
+#if defined(GENONLINE)
+		// GenOnline @bugfix arcticdolphin 20/12/2026 A map shows no more start markers than the screen has or the game offers slots, so a stale map cache or an 8 slot lobby leaves the extra ones hidden.
+		const Int shownSpots = GenOnlineStartSpotCount(mmd.m_numPlayers, GenOnlineStartSpotLimit());
+#else
+		const Int shownSpots = mmd.m_numPlayers;
+#endif
+		for(; i < shownSpots && mmd.m_isMultiplayer; ++i )
 		{
 			waypointName.format("Player_%d_Start", i+1); // start pos waypoints are 1-based
 			WaypointMap::iterator wmIt = mmd.m_waypoints.find(waypointName);

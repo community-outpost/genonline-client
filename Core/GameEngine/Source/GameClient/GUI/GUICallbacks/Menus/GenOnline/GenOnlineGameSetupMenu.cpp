@@ -438,6 +438,21 @@ static void drawSetupMapWindow(GameWindow *window, WinInstanceData *instData)
 	std::swap(markers, TheSupplyAndTechImageLocations);
 }
 
+static Int s_startSpotLimit = GENONLINE_MAX_SLOTS;
+
+int GenOnlineStartSpotLimit()
+{
+	return s_startSpotLimit;
+}
+
+// The markers of a map preview follow the slots the lobby offers, so a lobby made without the 12 slot permission shows 8.
+void GenOnlineShowMapStartSpots(AsciiString map, GameWindow *buttonMapStartPositions[], GameWindow *mapWindow)
+{
+	s_startSpotLimit = TheGenOnlineGame ? GenOnlineOfferedSlotCount(TheGenOnlineGame) : GENONLINE_MAX_SLOTS;
+	positionStartSpots(map, buttonMapStartPositions, mapWindow);
+	s_startSpotLimit = GENONLINE_MAX_SLOTS;
+}
+
 void GenOnlinePositionStartSpots()
 {
 	GameWindow *win = windowMap;
@@ -472,7 +487,7 @@ void GenOnlinePositionStartSpots()
 					asciiMap.translate( map );
 				}
 
-				positionStartSpots(asciiMap, buttonMapStartPosition, win);
+				GenOnlineShowMapStartSpots(asciiMap, buttonMapStartPosition, win);
 			}
 		}
 
@@ -480,7 +495,7 @@ void GenOnlinePositionStartSpots()
 		DEBUG_ASSERTCRASH(win != NULL, ("no map preview window"));
 
 		AsciiString map = TheGenOnlineGame->getMap();
-		positionStartSpots( map, buttonMapStartPosition, win);
+		GenOnlineShowMapStartSpots( map, buttonMapStartPosition, win);
 	}
 }
 // A pick becomes the preferred choice once the service shows it, so a refused pick is never saved.
@@ -987,6 +1002,9 @@ static void handleStartPositionSelection(Int player, int startPos)
 			return;
 
 		if (startPos == slot->getStartPos())
+			return;
+		// GenOnline @bugfix arcticdolphin 20/12/2026 A start position past the slots the lobby offers cannot be taken.
+		if (startPos >= GenOnlineOfferedSlotCount(myGame))
 			return;
 		Bool skip = FALSE;
 		if (startPos < 0)
@@ -2374,7 +2392,7 @@ static void updateRowButtons(GenOnlineGame *game, Bool isHost)
 }
 
 // The 12 row layout is always loaded, the rows past the retail eight show only in a lobby made with 12 slots.
-static const Int EXTRA_ROW_WINDOWS = 9;
+static const Int EXTRA_ROW_WINDOWS = 10;
 static Bool s_extraRowsShown = TRUE;
 static Bool s_extraRowHidden[MAX_SLOTS][EXTRA_ROW_WINDOWS];
 
@@ -2396,7 +2414,7 @@ static void updateExtraRows(GenOnlineGame *game)
 	for (Int i = GENONLINE_RETAIL_SLOTS; i < GenOnlineSetupSlots(); ++i)
 	{
 		GameWindow *row[EXTRA_ROW_WINDOWS] = { comboBoxPlayer[i], staticTextPlayer[i], comboBoxColor[i], comboBoxPlayerTemplate[i],
-			comboBoxTeam[i], genericPingWindow[i], kickButton[i], banButton[i], buttonAccept[i] };
+			comboBoxTeam[i], genericPingWindow[i], kickButton[i], banButton[i], buttonAccept[i], buttonMapStartPosition[i] };
 		for (Int w = 0; w < EXTRA_ROW_WINDOWS; ++w)
 		{
 			if (row[w] == nullptr)
@@ -4695,7 +4713,7 @@ WindowMsgHandledType GenOnlineGameSetupMenuSystem( GameWindow *window, UnsignedI
 						break;
 					}
 
-					for (Int i = 0; i < GenOnlineSetupSlots(); i++)
+					for (Int i = 0; i < GenOnlineSetupSlots() && i < GenOnlineOfferedSlotCount(game); i++)
 					{
 						if (controlID == buttonMapStartPositionID[i])
 						{
