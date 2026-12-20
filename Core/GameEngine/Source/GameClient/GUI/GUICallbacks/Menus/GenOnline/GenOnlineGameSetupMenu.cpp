@@ -93,6 +93,7 @@
 #include "GameNetwork/GenOnline/GenOnlineOpenWindows.h"
 #include "GameNetwork/GenOnline/GenOnlineAnticheatKind.h"
 #include "GameNetwork/GenOnline/GenOnlineSlotValidation.h"
+#include "GameNetwork/GenOnline/GenOnlineReadyLock.h"
 #include "GameNetwork/GenOnline/LinkHealth.h"
 #include "GameNetwork/GenOnline/GenOnlineModeration.h"
 #include "GameClient/Image.h"
@@ -831,6 +832,21 @@ void GenOnlinePingTooltip(GameWindow *window, WinInstanceData *instData, Unsigne
 GameWindow *GenOnlineListboxGameSetupChat = NULL;
 NameKeyType GenOnlineListboxGameSetupChatID = NAMEKEY_INVALID;
 
+// A ready player who edits an own field is no longer ready, and the service hears it before the edit.
+static void cancelReadyForEdit(GenOnlineLobbyInterface *lobby, GenOnlineGame *game)
+{
+	if (lobby->IsHost())
+	{
+		return;
+	}
+	GameSlot *localSlot = game->getSlot(game->getLocalSlotNum());
+	if (localSlot != nullptr && localSlot->isAccepted())
+	{
+		localSlot->unAccept();
+		lobby->ApplyLocalUserPropertiesToCurrentNetworkRoom();
+	}
+}
+
 static void handleColorSelection(int index)
 {
 	GameWindow *combo = comboBoxColor[index];
@@ -883,6 +899,7 @@ static void handleColorSelection(int index)
 		{
 			if (pLobbyInterface != nullptr)
 			{
+				cancelReadyForEdit(pLobbyInterface, myGame);
 				pLobbyInterface->UpdateCurrentLobby_MyColor(color);
 			}
 			s_pendingColor.pending = TRUE;
@@ -941,6 +958,7 @@ static void handlePlayerTemplateSelection(int index, bool bInitialSetup = false)
 			// GenOnline: Only a local change goes to the lobby, remote players arrive from the service.
 			if (index == myGame->getLocalSlotNum())
 			{
+				cancelReadyForEdit(pLobbyInterface, myGame);
 				pLobbyInterface->UpdateCurrentLobby_MySide(playerTemplate, updatedStartPos);
 				// An observer seat is a choice for one lobby, so the preferred army stays.
 				s_pendingFaction.pending = playerTemplate != PLAYERTEMPLATE_OBSERVER;
@@ -996,6 +1014,7 @@ static void handleStartPositionSelection(Int player, int startPos)
 		//		 We also allow host to set AI here
 		if (player == myGame->getLocalSlotNum())
 		{
+			cancelReadyForEdit(pLobbyInterface, myGame);
 			pLobbyInterface->UpdateCurrentLobby_MyStartPos(startPos);
 		}
 		else if (myGame->amIHost() && slot->isAI()) // AI + Host
@@ -1029,6 +1048,7 @@ static void handleTeamSelection(int index)
 		// GenOnline: Only a local change goes to the lobby, remote players arrive from the service.
 		if (index == myGame->getLocalSlotNum())
 		{
+			cancelReadyForEdit(pLobbyInterface, myGame);
 			pLobbyInterface->UpdateCurrentLobby_MyTeam(team);
 		}
 		else if (slot->getState() == SLOT_EASY_AI || slot->getState() == SLOT_MED_AI || slot->getState() == SLOT_BRUTAL_AI)
@@ -3713,11 +3733,27 @@ static void UpdateStartControls()
 
 	const bool settingsOpen = lobbySettingsOpen();
 
-	// A client toggles its ready state with this button: the label names what the next click does and the button stays pressed while the client is ready.
+	// A client presses this button to be ready and stays pressed while ready. The own fields lock for 3 seconds, shown on the button, and an edit of a field then cancels the ready state.
 	const GameSlot *localSlot = TheGenOnlineGame->getConstSlot(TheGenOnlineGame->getLocalSlotNum());
 	const bool accepted = !isHost && localSlot != nullptr && localSlot->isAccepted();
-	const UnicodeString readyLabel = isHost ? TheGameText->fetch("GUI:Start")
-		: accepted ? TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOUnaccept", L"NOT READY") : TheGameText->fetch("GUI:Accept");
+	static Int s_shownLockSeconds = 0;
+	// The lock follows the ready state on every frame, so a cancelled ready state starts the next lock from zero.
+	const Int lockMs = GenOnlineReadyFieldLockMs(TheGenOnlineGame);
+	const Int lockSeconds = accepted && lockMs > 0 ? GenOnlineReadyLockSeconds(lockMs) : 0;
+	if (lockSeconds != s_shownLockSeconds)
+	{
+		// The fields unlock when the countdown ends, so the slot list is drawn again.
+		s_shownLockSeconds = lockSeconds;
+		if (lockSeconds == 0)
+		{
+			GenOnlineDisplaySlotList();
+		}
+	}
+	UnicodeString readyLabel = TheGameText->fetch(isHost ? "GUI:Start" : "GUI:Accept");
+	if (lockSeconds > 0)
+	{
+		readyLabel.format(L"%ls (%d)", TheGameText->fetch("GUI:Accept").str(), lockSeconds);
+	}
 	const UnicodeString startLabel = failed ? TheGameText->FETCH_OR_SUBSTITUTE("GUI:GORetryConnections", L"RETRY CONNECTIONS")
 		: !peersConnected ? TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOConnecting", L"CONNECTING\u2026")
 		: !connected ? TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOUpdatingPlayers", L"UPDATING PLAYERS\u2026") : readyLabel;
@@ -4575,7 +4611,7 @@ WindowMsgHandledType GenOnlineGameSetupMenuSystem( GameWindow *window, UnsignedI
 					}
 					else
 					{
-						// A client click toggles its ready state, the service takes both ready and not ready.
+						// A client click makes the client ready. A ready client cancels by editing an own field.
 						auto game = pLobbyInterface->GetCurrentGame();
 						if (game == nullptr)
 						{
@@ -4592,12 +4628,9 @@ WindowMsgHandledType GenOnlineGameSetupMenuSystem( GameWindow *window, UnsignedI
 						{
 							if (localSlot->isAccepted())
 							{
-								localSlot->unAccept();
+								break;
 							}
-							else
-							{
-								localSlot->setAccept();
-							}
+							localSlot->setAccept();
 						}
 
 						// force a refresh of our local lobby properties to sync to remote players

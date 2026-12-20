@@ -10,6 +10,7 @@
 #include "Common/MultiplayerSettings.h"
 #include "GameNetwork/GenOnline/GenOnlineInterfaces.h"
 #include "GameNetwork/GenOnline/GenOnlineSlotValidation.h"
+#include "GameNetwork/GenOnline/GenOnlineReadyLock.h"
 #include "GameNetwork/GenOnline/WifiLowLatency.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/GenOnline/GenOnlineTransport.h"
@@ -546,4 +547,16 @@ Bool GenOnlineGame::canKickOnObserversDisabled()
 	}
 
 	return FALSE;
+}
+
+Int GenOnlineReadyFieldLockMs(const GameInfo *game)
+{
+	static GenOnlineReadyLock s_lock;
+	if (game == nullptr || game != TheGenOnlineGame)
+		return -1;
+	const Int localNum = game->getLocalSlotNum();
+	const GameSlot *local = localNum >= 0 ? game->getConstSlot(localNum) : nullptr;
+	const Int leftMs = (Int)s_lock.Update(local != nullptr && local->isAccepted(), NowMs());
+	// The start countdown holds every client to its ready state, so the fields stay locked until it ends.
+	return TheGenOnlineGame->GetStartPhase() != EStartPhase::Idle ? -1 : leftMs;
 }

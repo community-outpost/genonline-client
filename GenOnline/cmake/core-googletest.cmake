@@ -9,4 +9,5 @@ list(APPEND COREI_GOOGLETEST_SRC
     GameEngine/GameNetwork/GenOnline/GenOnlineMatchKeysTest.cpp
     GameEngine/GameNetwork/GenOnline/GenOnlineMatchmakingTextTest.cpp
     GameEngine/GameNetwork/GenOnline/GenOnlineQRCodeTest.cpp
+    GameEngine/GameNetwork/GenOnline/GenOnlineReadyLockTest.cpp
 )
