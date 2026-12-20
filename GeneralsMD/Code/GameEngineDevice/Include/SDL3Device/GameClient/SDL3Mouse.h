@@ -70,6 +70,7 @@ private:
 	TextureClass *m_cursorTextures[NUM_MOUSE_CURSORS][MAX_2D_CURSOR_ANIM_FRAMES];
 	SDL_Cursor *m_sdlCursors[NUM_MOUSE_CURSORS][MAX_2D_CURSOR_ANIM_FRAMES];
 	Bool m_sdlCursorAniAttempted[NUM_MOUSE_CURSORS][MAX_2D_CURSOR_ANIM_FRAMES];
+	Bool m_sdlCursorAnimated[NUM_MOUSE_CURSORS];
 	MouseCursor m_lastAppliedSDLCursor;
 	Int m_lastAppliedSDLFrame;
 	Real m_currentAnimFrame;
