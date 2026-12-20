@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "Common/FileSystem.h"
@@ -60,6 +61,7 @@ SDL3Mouse::SDL3Mouse() :
 			m_cursorTextures[i][j] = nullptr;
 			m_sdlCursors[i][j] = nullptr;
 			m_sdlCursorAniAttempted[i][j] = false;
+			m_sdlCursorAnimated[i] = false;
 		}
 	}
 	reset();
@@ -78,6 +80,7 @@ SDL3Mouse::~SDL3Mouse()
 				m_sdlCursors[i][j] = nullptr;
 			}
 			m_sdlCursorAniAttempted[i][j] = false;
+			m_sdlCursorAnimated[i] = false;
 			REF_PTR_RELEASE(m_cursorTextures[i][j]);
 		}
 	}
@@ -162,6 +165,7 @@ void SDL3Mouse::initCursorResources()
 				m_sdlCursors[i][j] = nullptr;
 			}
 			m_sdlCursorAniAttempted[i][j] = false;
+			m_sdlCursorAnimated[i] = false;
 			REF_PTR_RELEASE(m_cursorTextures[i][j]);
 		}
 	}
@@ -568,6 +572,20 @@ SDL_Cursor *SDL3Mouse::getSDLColorCursor(MouseCursor cursor, Int frame)
 		frame = 0;
 	}
 
+	// The ANI file of a cursor without directions holds its whole animation, which SDL plays, so every frame uses it.
+	if (m_cursorInfo[cursor].numDirections <= 1)
+	{
+		if (!m_sdlCursorAniAttempted[cursor][0])
+		{
+			m_sdlCursorAniAttempted[cursor][0] = true;
+			m_sdlCursorAnimated[cursor] = (m_sdlCursors[cursor][0] = createSDLANICursor(cursor, 0)) != nullptr;
+		}
+		if (m_sdlCursorAnimated[cursor])
+		{
+			return m_sdlCursors[cursor][0];
+		}
+	}
+
 	if (m_sdlCursors[cursor][frame] == nullptr && !m_sdlCursorAniAttempted[cursor][frame])
 	{
 		m_sdlCursorAniAttempted[cursor][frame] = true;
@@ -628,12 +646,18 @@ static Bool LoadBinaryFile(const char *path, std::vector<Uint8> &data)
 	return TRUE;
 }
 
-static Bool FindANIIconChunkInRange(
-	const std::vector<Uint8> &data,
-	size_t begin,
-	size_t end,
-	size_t *iconOffset,
-	size_t *iconSize)
+struct ANIChunks
+{
+	const Uint8 *header = nullptr;
+	size_t headerSize = 0;
+	const Uint8 *rates = nullptr;
+	size_t ratesSize = 0;
+	const Uint8 *sequence = nullptr;
+	size_t sequenceSize = 0;
+	std::vector<std::pair<size_t, size_t>> icons;
+};
+
+static Bool CollectANIChunksInRange(const std::vector<Uint8> &data, size_t begin, size_t end, ANIChunks *chunks)
 {
 	size_t pos = begin;
 	while (pos + 8 <= end && pos + 8 <= data.size())
@@ -649,33 +673,46 @@ static Bool FindANIIconChunkInRange(
 
 		if (std::memcmp(chunk, "icon", 4) == 0)
 		{
-			*iconOffset = payload;
-			*iconSize = chunkSize;
-			return TRUE;
+			chunks->icons.push_back(std::make_pair(payload, static_cast<size_t>(chunkSize)));
 		}
-		if (std::memcmp(chunk, "LIST", 4) == 0 && chunkSize >= 4)
+		else if (std::memcmp(chunk, "anih", 4) == 0)
 		{
-			if (FindANIIconChunkInRange(data, payload + 4, payload + chunkSize, iconOffset, iconSize))
+			chunks->header = data.data() + payload;
+			chunks->headerSize = chunkSize;
+		}
+		else if (std::memcmp(chunk, "rate", 4) == 0)
+		{
+			chunks->rates = data.data() + payload;
+			chunks->ratesSize = chunkSize;
+		}
+		else if (std::memcmp(chunk, "seq ", 4) == 0)
+		{
+			chunks->sequence = data.data() + payload;
+			chunks->sequenceSize = chunkSize;
+		}
+		else if (std::memcmp(chunk, "LIST", 4) == 0 && chunkSize >= 4)
+		{
+			if (!CollectANIChunksInRange(data, payload + 4, payload + chunkSize, chunks))
 			{
-				return TRUE;
+				return FALSE;
 			}
 		}
 		pos = next;
 	}
-	return FALSE;
+	return TRUE;
 }
 
-static Bool FindANIIconChunk(const std::vector<Uint8> &data, size_t *iconOffset, size_t *iconSize)
+static Bool CollectANIChunks(const std::vector<Uint8> &data, ANIChunks *chunks)
 {
 	if (data.size() < 12 || std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "ACON", 4) != 0)
 	{
 		return FALSE;
 	}
 	const size_t riffEnd = std::min<size_t>(data.size(), 8 + ReadLE32(data.data() + 4));
-	return FindANIIconChunkInRange(data, 12, riffEnd, iconOffset, iconSize);
+	return CollectANIChunksInRange(data, 12, riffEnd, chunks) && !chunks->icons.empty();
 }
 
-static SDL_Cursor *CreateCursorFromCURData(const Uint8 *cur, size_t curSize, const char *diagName)
+static SDL_Surface *CreateSurfaceFromCURData(const Uint8 *cur, size_t curSize, Uint16 *hotSpotX, Uint16 *hotSpotY)
 {
 	if (curSize < 22 || ReadLE16(cur) != 0 || ReadLE16(cur + 2) != 2 || ReadLE16(cur + 4) < 1)
 	{
@@ -683,8 +720,6 @@ static SDL_Cursor *CreateCursorFromCURData(const Uint8 *cur, size_t curSize, con
 	}
 
 	const Uint8 *entry = cur + 6;
-	const Uint32 width = entry[0] == 0 ? kMaxCursorDimension : entry[0];
-	const Uint32 listedHeight = entry[1] == 0 ? kMaxCursorDimension : entry[1];
 	const Uint16 hotX = ReadLE16(entry + 4);
 	const Uint16 hotY = ReadLE16(entry + 6);
 	const Uint32 imageSize = ReadLE32(entry + 8);
@@ -805,38 +840,19 @@ static SDL_Cursor *CreateCursorFromCURData(const Uint8 *cur, size_t curSize, con
 		}
 	}
 
-	SDL_Surface *surface = SDL_CreateSurfaceFrom(
-		static_cast<int>(actualWidth),
-		static_cast<int>(actualHeight),
-		SDL_PIXELFORMAT_RGBA32,
-		pixels.data(),
-		static_cast<int>(actualWidth * 4));
-	SDL_Cursor *cursor = surface != nullptr ? SDL_CreateColorCursor(surface, hotX, hotY) : nullptr;
-	const char *sdlError = cursor == nullptr ? SDL_GetError() : "";
-	SDL_DestroySurface(surface);
-
-	if (GgcFlags::Enabled(GgcFlag_CursorDiag))
+	SDL_Surface *surface = SDL_CreateSurface(static_cast<int>(actualWidth), static_cast<int>(actualHeight), SDL_PIXELFORMAT_RGBA32);
+	if (surface == nullptr)
 	{
-		FILE *file = std::fopen("ggc_cursor_diag.txt", "a");
-		if (file != nullptr)
-		{
-			std::fprintf(file,
-				"aniCursorBuild file=%s size=%ux%u listed=%ux%u bpp=%u hot=%u,%u cursor=%p error=%s\n",
-				diagName,
-				actualWidth,
-				actualHeight,
-				width,
-				listedHeight,
-				bitCount,
-				hotX,
-				hotY,
-				static_cast<void *>(cursor),
-				sdlError);
-			std::fclose(file);
-		}
+		return nullptr;
 	}
-
-	return cursor;
+	for (Uint32 y = 0; y < actualHeight; ++y)
+	{
+		std::memcpy(static_cast<Uint8 *>(surface->pixels) + static_cast<size_t>(y) * surface->pitch,
+			pixels.data() + static_cast<size_t>(y) * actualWidth * 4, static_cast<size_t>(actualWidth) * 4);
+	}
+	*hotSpotX = hotX;
+	*hotSpotY = hotY;
+	return surface;
 }
 
 SDL_Cursor *SDL3Mouse::createSDLANICursor(MouseCursor cursor, Int frame)
@@ -876,14 +892,88 @@ SDL_Cursor *SDL3Mouse::createSDLANICursor(MouseCursor cursor, Int frame)
 		}
 	}
 
-	size_t iconOffset = 0;
-	size_t iconSize = 0;
-	if (!FindANIIconChunk(fileData, &iconOffset, &iconSize))
+	ANIChunks chunks;
+	if (!CollectANIChunks(fileData, &chunks))
 	{
 		return nullptr;
 	}
 
-	return CreateCursorFromCURData(fileData.data() + iconOffset, iconSize, path);
+	Uint16 hotX = 0;
+	Uint16 hotY = 0;
+	std::vector<SDL_Surface *> images;
+	for (size_t i = 0; i < chunks.icons.size(); ++i)
+	{
+		Uint16 frameHotX = 0;
+		Uint16 frameHotY = 0;
+		SDL_Surface *image = CreateSurfaceFromCURData(fileData.data() + chunks.icons[i].first, chunks.icons[i].second, &frameHotX, &frameHotY);
+		// SDL animates only frames of one size, so a frame that does not decode or differs ends the animation there.
+		if (image == nullptr || (!images.empty() && (image->w != images[0]->w || image->h != images[0]->h)))
+		{
+			SDL_DestroySurface(image);
+			break;
+		}
+		if (images.empty())
+		{
+			hotX = frameHotX;
+			hotY = frameHotY;
+		}
+		images.push_back(image);
+	}
+	if (images.empty())
+	{
+		return nullptr;
+	}
+
+	// The anih header gives the step count and the default step time in jiffies of 1/60 second. The optional rate
+	// chunk gives each step its own time and the optional seq chunk the frame each step shows.
+	Uint32 steps = static_cast<Uint32>(images.size());
+	Uint32 defaultJiffies = 0;
+	if (chunks.header != nullptr && chunks.headerSize >= 36)
+	{
+		steps = ReadLE32(chunks.header + 8);
+		defaultJiffies = ReadLE32(chunks.header + 28);
+	}
+	if (steps == 0 || steps > 256)
+	{
+		steps = static_cast<Uint32>(images.size());
+	}
+	std::vector<SDL_CursorFrameInfo> frames(steps);
+	for (Uint32 i = 0; i < steps; ++i)
+	{
+		Uint32 image = i;
+		if (chunks.sequence != nullptr && chunks.sequenceSize >= static_cast<size_t>(steps) * 4)
+		{
+			image = ReadLE32(chunks.sequence + static_cast<size_t>(i) * 4);
+		}
+		const Uint32 jiffies = (chunks.rates != nullptr && chunks.ratesSize >= static_cast<size_t>(steps) * 4)
+			? ReadLE32(chunks.rates + static_cast<size_t>(i) * 4) : defaultJiffies;
+		frames[i].surface = images[image < images.size() ? image : i % images.size()];
+		// A duration of 0 would stop the animation on this step.
+		frames[i].duration = std::max<Uint32>(1, jiffies * 1000 / 60);
+	}
+
+	SDL_Cursor *result = steps > 1
+		? SDL_CreateAnimatedCursor(frames.data(), static_cast<int>(steps), hotX, hotY)
+		: SDL_CreateColorCursor(images[0], hotX, hotY);
+	const char *sdlError = result == nullptr ? SDL_GetError() : "";
+
+	if (GgcFlags::Enabled(GgcFlag_CursorDiag))
+	{
+		FILE *file = std::fopen("ggc_cursor_diag.txt", "a");
+		if (file != nullptr)
+		{
+			std::fprintf(file, "aniCursorBuild file=%s size=%dx%d images=%u steps=%u hot=%u,%u cursor=%p error=%s\n",
+				path, images[0]->w, images[0]->h, static_cast<unsigned>(images.size()), steps, hotX, hotY,
+				static_cast<void *>(result), sdlError);
+			std::fclose(file);
+		}
+	}
+
+	for (size_t i = 0; i < images.size(); ++i)
+	{
+		SDL_DestroySurface(images[i]);
+	}
+	return result;
 }
 
 static UnsignedByte Scale4To8(UnsignedInt value)
