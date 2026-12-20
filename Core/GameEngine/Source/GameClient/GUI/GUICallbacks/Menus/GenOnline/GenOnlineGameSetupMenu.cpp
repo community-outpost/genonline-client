@@ -491,6 +491,8 @@ struct PendingChoice
 };
 static PendingChoice s_pendingColor = {};
 static PendingChoice s_pendingFaction = {};
+// Whether the lobby already got the observer seat the player saved.
+static Bool s_observerRestoreDone = FALSE;
 static AsciiString s_pendingMap;
 
 void GenOnlineRememberMapOnConfirm(const AsciiString &map)
@@ -960,8 +962,8 @@ static void handlePlayerTemplateSelection(int index, bool bInitialSetup = false)
 			{
 				cancelReadyForEdit(pLobbyInterface, myGame);
 				pLobbyInterface->UpdateCurrentLobby_MySide(playerTemplate, updatedStartPos);
-				// An observer seat is a choice for one lobby, so the preferred army stays.
-				s_pendingFaction.pending = playerTemplate != PLAYERTEMPLATE_OBSERVER;
+				// The observer seat is saved like an army, and the next lobby restores it when it allows observers.
+				s_pendingFaction.pending = TRUE;
 				s_pendingFaction.value = playerTemplate;
 			}
 			else if (slot->getState() == SLOT_EASY_AI || slot->getState() == SLOT_MED_AI || slot->getState() == SLOT_BRUTAL_AI)
@@ -3037,6 +3039,7 @@ void GenOnlineDeinitGameGadgets()
 	s_settingsSeen.valid = FALSE;
 	s_pendingColor.pending = FALSE;
 	s_pendingFaction.pending = FALSE;
+	s_observerRestoreDone = FALSE;
 	s_pendingMap.clear();
 	cameraHeightLabel = nullptr;
 	textEntryCameraHeight = nullptr;
@@ -3699,6 +3702,36 @@ static void UpdateStartPhase()
 	}
 }
 
+// A player who left the last lobby as an observer starts the next custom lobby as one again when that lobby allows observers.
+static void RestoreSavedObserver()
+{
+	auto* lobby = GenOnlineServicesManager::GetInterface<GenOnlineLobbyInterface>();
+	if (s_observerRestoreDone || lobby == nullptr || TheGenOnlineGame == nullptr || lobby->GetCurrentLobby().lobby_type != ELobbyType::CustomGame
+		|| TheGenOnlineGame->isGameInProgress() || TheGenOnlineGame->GetStartPhase() != EStartPhase::Idle)
+	{
+		return;
+	}
+	const Int localNum = TheGenOnlineGame->getLocalSlotNum();
+	const GameSlot *localSlot = localNum >= 0 ? TheGenOnlineGame->getConstSlot(localNum) : nullptr;
+	if (localSlot == nullptr || !localSlot->isHuman())
+	{
+		return;
+	}
+	s_observerRestoreDone = TRUE;
+	CustomMatchPreferences pref;
+	CustomMatchPreferences::const_iterator saved = pref.find("PlayerTemplate");
+	if (saved == pref.end() || atoi(saved->second.str()) != PLAYERTEMPLATE_OBSERVER)
+	{
+		return;
+	}
+	// A lobby that keeps observers out leaves the army the service holds.
+	if (!TheGenOnlineGame->getAllowObservers() || localSlot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER || (localSlot->isAccepted() && !lobby->IsHost()))
+	{
+		return;
+	}
+	lobby->UpdateCurrentLobby_MySide(PLAYERTEMPLATE_OBSERVER, -1);
+}
+
 static void UpdateStartControls()
 {
 	auto* lobby = GenOnlineServicesManager::GetInterface<GenOnlineLobbyInterface>();
@@ -4007,6 +4040,7 @@ void GenOnlineGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 	}
 
 	UpdateStartPhase();
+	RestoreSavedObserver();
 	UpdateStartControls();
 
 	// is there a countdown in progress?
