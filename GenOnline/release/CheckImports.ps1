@@ -78,7 +78,7 @@ $windows8Only = [Collections.Generic.HashSet[string]]::new([string[]]@(
    "GetCurrentPackageFullName", "InitializeSynchronizationBarrier", "EnterSynchronizationBarrier", "SetThreadpoolTimerEx",
    "SetThreadpoolWaitEx", "GetDpiForWindow", "GetDpiForSystem", "SetProcessDpiAwarenessContext", "SetThreadDpiAwarenessContext",
    "GetSystemMetricsForDpi", "AdjustWindowRectExForDpi", "EnableNonClientDpiScaling", "GetPointerInfo", "GetPointerType",
-   "EnableMouseInPointer", "CreateDXGIFactory2", "ProcessPrng"), [StringComparer]::Ordinal)
+   "EnableMouseInPointer", "CreateDXGIFactory2", "ProcessPrng", "BCryptHash"), [StringComparer]::Ordinal)
 # Windows 7 has none of the api-ms-win-core and similar API set DLLs that import libraries such as synchronization.lib name.
 # The api-ms-win-crt sets come with the VC++ redistributable.
 function Test-NeedsWindows8([string]$module, [string]$name)
