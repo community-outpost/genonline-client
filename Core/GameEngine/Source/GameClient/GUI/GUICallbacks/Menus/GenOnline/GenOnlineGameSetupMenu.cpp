@@ -1648,7 +1648,8 @@ static void StartPressed()
 		{
 			lastNotice = now;
 			// The announcement reaches the host as well, so its line in the chat shows that it was delivered.
-			UnicodeString notice = TheGameText->fetch("GUI:HostWantsToStart");
+			// The announcement carries a marker, so every client shows the line in its own language.
+			UnicodeString notice(from_utf8(GenOnlineHostWantsToStartMarker()).c_str());
 			pWS->SendData_LobbyChatMessage(notice, false, true, false);
 		}
 	}

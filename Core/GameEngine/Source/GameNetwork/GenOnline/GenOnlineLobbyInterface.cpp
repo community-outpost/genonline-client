@@ -3,6 +3,7 @@
 #include "GameNetwork/GenOnline/HTTP/HTTPManager.h"
 #include "GameNetwork/GenOnline/GenOnlineInit.h"
 #include "GameNetwork/GenOnline/GenOnlineModeration.h"
+#include "GameNetwork/GenOnline/GenOnlineReadyLock.h"
 #include "GameNetwork/GenOnline/GenOnlineCreateLobbySettings.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/GameText.h"
@@ -2463,7 +2464,8 @@ void GenOnlineLobbyInterface::ShowLobbyChatLine(const GenOnlineRealtime::Channel
 	UnicodeString unicodeStr;
 	if (bAnnouncement)
 	{
-		unicodeStr = UnicodeString(from_utf8(message.content).c_str());
+		// The marker of the host start notice becomes the line of the language of this client.
+		unicodeStr = GenOnlineIsHostWantsToStartMarker(message.content.c_str()) ? TheGameText->fetch("GUI:HostWantsToStart") : UnicodeString(from_utf8(message.content).c_str());
 		color = DetermineSystemNoticeColor(false, false);
 	}
 	else
@@ -2515,7 +2517,7 @@ void GenOnlineLobbyInterface::ShowLobbyChatLine(const GenOnlineRealtime::Channel
 	// Only live chat goes to the stats exporter, so a replayed history line is not exported again.
 	if (line.live)
 	{
-		LocalApiLiveChatOnline(LOCAL_API_CHAT_GAME_LOBBY, message.author.id, message.author.name.c_str(), message.content.c_str(), bAction, bAnnouncement, bIsLocal);
+		LocalApiLiveChatOnline(LOCAL_API_CHAT_GAME_LOBBY, message.author.id, message.author.name.c_str(), bAnnouncement ? to_utf8(unicodeStr.str()).c_str() : message.content.c_str(), bAction, bAnnouncement, bIsLocal);
 	}
 	if (line.olderRow >= 0)
 	{
