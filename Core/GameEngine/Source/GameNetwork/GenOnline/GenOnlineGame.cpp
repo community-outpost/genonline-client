@@ -11,6 +11,8 @@
 #include "GameNetwork/GenOnline/GenOnlineInterfaces.h"
 #include "GameNetwork/GenOnline/GenOnlineSlotValidation.h"
 #include "GameNetwork/GenOnline/GenOnlineReadyLock.h"
+#include "GameNetwork/LANAPI.h"
+#include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/GenOnline/WifiLowLatency.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/GenOnline/GenOnlineTransport.h"
@@ -552,11 +554,14 @@ Bool GenOnlineGame::canKickOnObserversDisabled()
 Int GenOnlineReadyFieldLockMs(const GameInfo *game)
 {
 	static GenOnlineReadyLock s_lock;
-	if (game == nullptr || game != TheGenOnlineGame)
+	static GenOnlineReadyLock s_lanLock;
+	const bool lan = game != nullptr && TheLAN != nullptr && game == TheLAN->GetMyGame();
+	if (game == nullptr || (game != TheGenOnlineGame && !lan))
 		return -1;
 	const Int localNum = game->getLocalSlotNum();
 	const GameSlot *local = localNum >= 0 ? game->getConstSlot(localNum) : nullptr;
-	const Int leftMs = (Int)s_lock.Update(local != nullptr && local->isAccepted(), NowMs());
+	const Int leftMs = (Int)(lan ? s_lanLock : s_lock).Update(local != nullptr && local->isAccepted(), NowMs());
 	// The start countdown holds every client to its ready state, so the fields stay locked until it ends.
-	return TheGenOnlineGame->GetStartPhase() != EStartPhase::Idle ? -1 : leftMs;
+	const bool starting = lan ? TheLAN->IsStartCountdown() : TheGenOnlineGame->GetStartPhase() != EStartPhase::Idle;
+	return starting ? -1 : leftMs;
 }

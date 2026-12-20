@@ -882,6 +882,18 @@ void LANAPI::ResetGameStartTimer()
 	m_gameStartSeconds = 0;
 }
 
+#if defined(GENONLINE)
+// GenOnline @feature arcticdolphin 20/12/2026 The start countdown runs on the host timer and on a client until the timer messages stop.
+Bool LANAPI::IsStartCountdown()
+{
+	if (AmIHost())
+	{
+		return m_gameStartTime != 0;
+	}
+	return m_startTimerHeard != 0 && timeGetTime() - m_startTimerHeard < 2500;
+}
+#endif
+
 void LANAPI::RequestGameStartTimer( Int seconds )
 {
 	if (m_inLobby || !m_currentGame || m_currentGame->getIP(0) != m_localIP)
