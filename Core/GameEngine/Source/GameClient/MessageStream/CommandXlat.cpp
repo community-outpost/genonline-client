@@ -1208,6 +1208,15 @@ static void beginPingWheel()
 	TheInGameUI->openPingWheel( &world, &mousePos );
 }
 
+// GenOnline @feature arcticdolphin 20/12/2026 A click on the shown wheel sends the ping of the wedge under the cursor, or dismisses the wheel from its hub.
+void GenOnlineClickPingWheel()
+{
+	UiPingType type = UI_PING_ENEMY_MISSING;
+	Coord3D world;
+	if (TheInGameUI->closePingWheel( &type, &world ) && canPing())
+		sendPing( type, world );
+}
+
 static void endPingWheel()
 {
 #if defined(_WIN32)

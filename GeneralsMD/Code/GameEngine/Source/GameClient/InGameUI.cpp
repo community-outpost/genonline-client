@@ -6693,6 +6693,34 @@ void InGameUI::drawPingWheel()
 		}
 	}
 
+	// A line from the hub to the cursor shows the pick, gold while it is on a wedge.
+	{
+		const ICoord2D& mousePos = TheMouse->getMouseStatus()->pos;
+		const Real dx = (Real)(mousePos.x - cx);
+		const Real dy = (Real)(mousePos.y - cy);
+		const Real length = sqrtf((dx * dx) + (dy * dy));
+		if (length > PING_WHEEL_DEAD_ZONE)
+		{
+			const Int startX = cx + REAL_TO_INT(dx * PING_WHEEL_DEAD_ZONE / length);
+			const Int startY = cy + REAL_TO_INT(dy * PING_WHEEL_DEAD_ZONE / length);
+			const Color lineColor = (selected >= 0) ? GameMakeColor(255, 204, 64, 230) : GameMakeColor(220, 220, 220, 160);
+			TheDisplay->drawLine(startX, startY, mousePos.x, mousePos.y, 4.0f, GameMakeColor(0, 0, 0, 160));
+			TheDisplay->drawLine(startX, startY, mousePos.x, mousePos.y, 2.0f, lineColor);
+		}
+	}
+
+	// A cross in the hub shows that a click or a release there dismisses the wheel, gold while the cursor is on it.
+	{
+		static const Real CROSS_HALF = 0.11f;
+		const Int half = REAL_TO_INT(CROSS_HALF * PING_WHEEL_RADIUS);
+		const Color shadow = GameMakeColor(0, 0, 0, 200);
+		const Color cross = (selected < 0) ? GameMakeColor(255, 204, 64, 255) : GameMakeColor(220, 220, 220, 200);
+		TheDisplay->drawLine(cx - half, cy - half, cx + half, cy + half, 5.0f, shadow);
+		TheDisplay->drawLine(cx - half, cy + half, cx + half, cy - half, 5.0f, shadow);
+		TheDisplay->drawLine(cx - half, cy - half, cx + half, cy + half, 3.0f, cross);
+		TheDisplay->drawLine(cx - half, cy + half, cx + half, cy - half, 3.0f, cross);
+	}
+
 	// the highlighted ping is named by the standard cursor tooltip, which shows at once while the wheel is up
 	if (selected >= 0 && selected < UI_PING_COUNT)
 		TheMouse->setCursorTooltip(getPingText(PingWheelSegments[selected]), 0);
