@@ -3727,13 +3727,23 @@ Bool W3DModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 
 	if (fxl)
 	{
+#if defined(GENONLINE)
+		// GenOnline @bugfix arcticdolphin 21/12/2026 A weapon with no fire bone plays its fire effect at its muzzle flash bone.
+		const Int fxBone = (info.m_fxBone != 0) ? info.m_fxBone : info.m_muzzleFlashBone;
+		if (fxBone && m_renderObject)
+#else
 		if (info.m_fxBone && m_renderObject)
+#endif
 		{
 			const Object *logicObject = getDrawable()->getObject();// This is slow, so store it
 			if( ! m_renderObject->Is_Hidden() || (logicObject == nullptr) )
 			{
 				// I can ask the drawable's bone position if I am not hidden (if I have no object I have no choice)
+#if defined(GENONLINE)
+				const Matrix3D& mtx = m_renderObject->Get_Bone_Transform(fxBone);
+#else
 				const Matrix3D& mtx = m_renderObject->Get_Bone_Transform(info.m_fxBone);
+#endif
 				Coord3D pos;
 				pos.x = mtx.Get_X_Translation();
 				pos.y = mtx.Get_Y_Translation();
