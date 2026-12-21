@@ -863,7 +863,12 @@ void RTS3DScene::updateFixedLightEnvironments(RenderInfoClass & rinfo)
 	if( TheGlobalData->m_scriptOverrideInfantryLightScale != -1.0f )
 		infantryLightScale = TheGlobalData->m_scriptOverrideInfantryLightScale;
 	else
+#if defined(GENONLINE)
+		// GenOnline @bugfix arcticdolphin 21/12/2026 GameData.ini writes the infantry light scales as 100 and 200, which turns every map light white on infantry, so only a map script scales it.
+		infantryLightScale = 1.0f;
+#else
 		infantryLightScale = TheGlobalData->m_infantryLightScale[TheGlobalData->m_timeOfDay];
+#endif
 
 	//Generate the default light environment
 	m_defaultLightEnv.Reset(Vector3(0,0,0), Get_Ambient_Light());
