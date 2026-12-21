@@ -3668,7 +3668,12 @@ void W3DModelDraw::reactToTransformChange( const Matrix3D* oldMtx,
 		m_renderObject->Set_Transform(mtx);
 	}
 
+#if defined(GENONLINE)
+	// GenOnline @bugfix arcticdolphin 21/12/2026 A drawable without an object, such as a build cursor, lays no tracks.
+	if (m_trackRenderObject && getDrawable()->getObject() != nullptr)
+#else
 	if (m_trackRenderObject)
+#endif
 	{
 		Object *obj = getDrawable()->getObject();
 		const Coord3D* pos = getDrawable()->getPosition();
