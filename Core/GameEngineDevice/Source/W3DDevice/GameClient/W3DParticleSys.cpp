@@ -41,6 +41,63 @@
 #include <Utility/algorithm_adapter.h>
 
 
+// GenOnline @performance arcticdolphin 21/12/2026 The asset manager and the atlas are asked once per texture in a render call.
+#if defined(GENONLINE)
+namespace
+{
+	struct ParticleTextureLookup
+	{
+		const char*							name;
+		RefCountPtr<TextureClass>			texture;
+		TextureAtlasClass::TextureLocation	location[2];	// indexed by premultiplied
+		Bool								located[2];
+	};
+	enum { TEXTURE_LOOKUP_SLOTS = 512 };
+	ParticleTextureLookup s_textureLookups[TEXTURE_LOOKUP_SLOTS];
+	UnsignedShort s_textureLookupUsed[TEXTURE_LOOKUP_SLOTS];
+	UnsignedInt s_textureLookupCount = 0;
+
+	// Returns nullptr once the table is half full and the caller then asks the asset manager itself.
+	ParticleTextureLookup* findTextureLookup(const char* name)
+	{
+		UnsignedInt slot = (UnsignedInt)(((size_t)name >> 3) & (TEXTURE_LOOKUP_SLOTS - 1));
+		for (UnsignedInt probe = 0; probe < TEXTURE_LOOKUP_SLOTS; ++probe, slot = (slot + 1) & (TEXTURE_LOOKUP_SLOTS - 1))
+		{
+			ParticleTextureLookup& entry = s_textureLookups[slot];
+			if (entry.name == name)
+			{
+				return &entry;
+			}
+			if (entry.name == nullptr)
+			{
+				if (s_textureLookupCount >= TEXTURE_LOOKUP_SLOTS / 2)
+				{
+					return nullptr;
+				}
+				entry.name = name;
+				entry.texture.Assign_No_Add_Ref(W3DDisplay::m_assetManager->Get_Texture(name));
+				entry.located[0] = entry.located[1] = FALSE;
+				s_textureLookupUsed[s_textureLookupCount++] = (UnsignedShort)slot;
+				return &entry;
+			}
+		}
+		return nullptr;
+	}
+
+	// No reference outlives the render call, so an atlas eviction or a device reset never meets a stale entry.
+	void clearTextureLookups()
+	{
+		for (UnsignedInt i = 0; i < s_textureLookupCount; ++i)
+		{
+			ParticleTextureLookup& entry = s_textureLookups[s_textureLookupUsed[i]];
+			entry.name = nullptr;
+			entry.texture.Clear();
+		}
+		s_textureLookupCount = 0;
+	}
+}
+#endif
+
 static const float WATER_WAKE_SIZE_BOOST = 2.0f;
 static const float WATER_WAKE_COLOR_BOOST = 1.5f;
 
@@ -303,7 +360,19 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		// Particles with the same properties will now be batched onto a single texture surface before being drawn.
 		// If a different particle type appears before the batch is filled, the previous batch will be drawn first.
 		RefCountPtr<TextureClass> texture;
+#if defined(GENONLINE)
+		ParticleTextureLookup* lookup = findTextureLookup(sys->getParticleTypeName().str());
+		if (lookup != nullptr)
+		{
+			texture = lookup->texture;
+		}
+		else
+		{
+			texture.Assign_No_Add_Ref(W3DDisplay::m_assetManager->Get_Texture(sys->getParticleTypeName().str()));
+		}
+#else
 		texture.Assign_No_Add_Ref(W3DDisplay::m_assetManager->Get_Texture(sys->getParticleTypeName().str()));
+#endif
 
 		// TheSuperHackers @performance stephanmeesters 21/11/2026 Find or insert the texture into a common texture atlas
 		// so that particles with different textures can join the same batch. Secondly, a shared blend mode is used such that
@@ -313,7 +382,18 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		Bool useTextureAtlas = FALSE;
 		if (canUseTextureAtlas(*sys) && texture.Peek() != nullptr)
 		{
+#if defined(GENONLINE)
+			const Int premultiplied = (shaderType == ParticleSystemInfo::ALPHA) ? 1 : 0;
+			if (lookup != nullptr && !lookup->located[premultiplied])
+			{
+				lookup->location[premultiplied] = m_textureAtlas->Find_Or_Insert(*texture.Peek(), premultiplied != 0);
+				lookup->located[premultiplied] = TRUE;
+			}
+			const TextureAtlasClass::TextureLocation location = (lookup != nullptr) ? lookup->location[premultiplied] :
+				m_textureAtlas->Find_Or_Insert(*texture.Peek(), premultiplied != 0);
+#else
 			const TextureAtlasClass::TextureLocation location = m_textureAtlas->Find_Or_Insert(*texture.Peek(), shaderType == ParticleSystemInfo::ALPHA);
+#endif
 			if (location.page != nullptr)
 			{
 				texture = location.page;
@@ -498,6 +578,9 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 	// TheSuperHackers @info Flush the last batch if one is pending.
 	flushParticleBatch(rinfo, pointCount);
+#if defined(GENONLINE)
+	clearTextureLookups();
+#endif
 
 		/// @todo lorenzen sez: this should be debug only:
 	TheParticleSystemManager->setOnScreenParticleCount(m_onScreenParticleCount);
