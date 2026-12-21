@@ -61,7 +61,8 @@ FetchContent_MakeAvailable(bgfx_cmake)
 # Patches applied at configure time with git apply, and skipped when already applied.
 # bgfx-metal-uniform-buffer.patch bounds-checks writes into the fixed Metal per-frame uniform buffer.
 # bgfx-stencil-write-mask.patch adds a stencil write mask, which the building occlusion pass needs.
-foreach(_ggc_bgfx_patch_name bgfx-metal-uniform-buffer.patch bgfx-stencil-write-mask.patch)
+# bgfx-d3d11-buffer-update.patch updates part of a D3D11 buffer without creating a staging buffer for every update.
+foreach(_ggc_bgfx_patch_name bgfx-metal-uniform-buffer.patch bgfx-stencil-write-mask.patch bgfx-d3d11-buffer-update.patch)
     set(_ggc_bgfx_patch "${CMAKE_CURRENT_LIST_DIR}/patches/${_ggc_bgfx_patch_name}")
     if(_ggc_bgfx_patch_name STREQUAL "bgfx-metal-uniform-buffer.patch" AND NOT GGC_BGFX_RENDERER STREQUAL "metal")
         set(_ggc_bgfx_patch_failure WARNING)
