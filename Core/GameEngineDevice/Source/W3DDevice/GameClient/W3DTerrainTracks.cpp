@@ -852,7 +852,12 @@ Try improving the fit to vertical surfaces like cliffs.
 		}
 
 #endif
+// GenOnline @performance arcticdolphin 21/12/2026 The whole dynamic buffer is rewritten each flush, so the lock discards it.
+#if defined(GENONLINE)
+		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBuffer, D3DLOCK_DISCARD);
+#else
 		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBuffer);
+#endif
 		VertexFormatXYZDUV1 *verts = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 #if defined(GENONLINE)
 
