@@ -1,0 +1,81 @@
+diff --git a/src/renderer_d3d11.cpp b/src/renderer_d3d11.cpp
+index 2572b4f..7316f41 100644
+--- a/src/renderer_d3d11.cpp
++++ b/src/renderer_d3d11.cpp
+@@ -3937,8 +3937,9 @@ namespace bgfx { namespace d3d11
+ 				, &m_staging
+ 				) );
+ #else
+-			desc.Usage          = D3D11_USAGE_DYNAMIC;
+-			desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
++			// A default usage buffer takes every update through UpdateSubresource, a dynamic one would refuse it.
++			desc.Usage          = D3D11_USAGE_DEFAULT;
++			desc.CPUAccessFlags = 0;
+ 
+ 			DX_CHECK(device->CreateBuffer(&desc
+ 				, NULL
+@@ -4002,52 +4003,19 @@ namespace bgfx { namespace d3d11
+ 			, &box
+ 			);
+ #else
+-		if (_discard)
+-		{
+-			D3D11_MAPPED_SUBRESOURCE mapped;
+-			DX_CHECK(deviceCtx->Map(m_ptr, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped) );
+-			bx::memCopy( (uint8_t*)mapped.pData + _offset, _data, _size);
+-			deviceCtx->Unmap(m_ptr, 0);
+-		}
+-		else
++		BX_UNUSED(_discard);
+ 		{
+-			D3D11_BUFFER_DESC desc;
+-			desc.ByteWidth = _size;
+-			desc.Usage     = D3D11_USAGE_STAGING;
+-			desc.BindFlags = 0;
+-			desc.MiscFlags = 0;
+-			desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+-			desc.StructureByteStride = 0;
+-
+-			D3D11_SUBRESOURCE_DATA srd;
+-			srd.pSysMem     = _data;
+-			srd.SysMemPitch = 0;
+-			srd.SysMemSlicePitch = 0;
+-
+-			D3D11_BOX srcBox;
+-			srcBox.left   = 0;
+-			srcBox.top    = 0;
+-			srcBox.front  = 0;
+-			srcBox.right  = _size;
+-			srcBox.bottom = 1;
+-			srcBox.back   = 1;
+-
+-			ID3D11Device* device = s_renderD3D11->m_device;
+-
+-			ID3D11Buffer* ptr;
+-			DX_CHECK(device->CreateBuffer(&desc, &srd, &ptr) );
+-
+-			deviceCtx->CopySubresourceRegion(m_ptr
+-				, 0
+-				, _offset
+-				, 0
+-				, 0
+-				, ptr
+-				, 0
+-				, &srcBox
+-				);
+-
+-			DX_RELEASE(ptr, 0);
++			// Every update goes through UpdateSubresource, which lets the driver copy the data into its command stream
++			// instead of creating and releasing a staging buffer for every partial update.
++			D3D11_BOX box;
++			box.left   = _offset;
++			box.top    = 0;
++			box.front  = 0;
++			box.right  = _offset + _size;
++			box.bottom = 1;
++			box.back   = 1;
++
++			deviceCtx->UpdateSubresource(m_ptr, 0, &box, _data, 0, 0);
+ 		}
+ #endif // 0
+ 	}
