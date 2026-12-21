@@ -1267,8 +1267,16 @@ void WaterRenderObjClass::renderMirror(CameraClass *cam)
 /** Renders the water using the selected water type, then draws the skybox and flushes water tracks. */
 //-------------------------------------------------------------------------------------------------
 //DECLARE_PERF_TIMER(Water)
+#if defined(GENONLINE)
+// GenOnline @performance arcticdolphin 21/12/2026 The camera of the current water pass, so renderWater skips water areas outside the view.
+static const CameraClass *s_waterCullCamera = nullptr;
+#endif
+
 void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 {
+#if defined(GENONLINE)
+	s_waterCullCamera = &rinfo.Camera;
+#endif
 	//USE_PERF_TIMER(Water)
 	if (TheTerrainRenderObject && !TheTerrainRenderObject->getMap())
 		return;	//no map has been loaded yet.
@@ -1619,6 +1627,28 @@ void WaterRenderObjClass::renderWater()
 					points[1].Set(pt1.x, pt1.y, pt1.z);
 					points[2].Set(pt2.x, pt2.y, pt2.z);
 					points[3].Set(pt3.x, pt3.y, pt3.z);
+
+#if defined(GENONLINE)
+					if (s_waterCullCamera != nullptr)
+					{
+						// The box takes in the wave and the feather layers above the water points.
+						Vector3 lo = points[0];
+						Vector3 hi = points[0];
+						for (Int p = 1; p < 4; ++p)
+						{
+							lo.Update_Min(points[p]);
+							hi.Update_Max(points[p]);
+						}
+						lo.Z -= 2.0f;
+						hi.Z += FEATHER_THICKNESS + 2.0f;
+						AABoxClass box;
+						box.Init_Min_Max(lo, hi);
+						if (s_waterCullCamera->Cull_Box(box))
+						{
+							continue;
+						}
+					}
+#endif
 
 					if ( TheGlobalData->m_featherWater )
 					{
