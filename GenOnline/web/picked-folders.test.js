@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { usableParts, mapPicked, checkFolders, probeEntries } = require('./picked-folders.js');
+const { usableParts, mapPicked, overlay, checkFolders, probeEntries } = require('./picked-folders.js');
 
 const list = (...paths) => paths.map((path) => ({ path, file: { name: path } }));
 const names = (paths) => paths.map((entry) => entry.path);
@@ -35,6 +35,17 @@ test('mapPicked takes the separate Generals over a ZH_Generals folder in Zero Ho
 	assert.deepStrictEqual(names(entries), ['game/INIZH.big', 'game/ZH_Generals/INI.big']);
 });
 
+test('overlay puts the data pack into the picked Data folder', () => {
+	const entries = list('game/Data/Scripts/SkirmishScripts.scb', 'game/INIZH.big');
+	const result = names(overlay(entries, list('game/data/genonline_zerohour@1.gpk')));
+	assert.deepStrictEqual(result, ['game/Data/Scripts/SkirmishScripts.scb', 'game/INIZH.big', 'game/Data/genonline_zerohour@1.gpk']);
+});
+
+test('overlay replaces a picked file and keeps a new folder as it is', () => {
+	const result = overlay(list('game/Data/Pack.gpk'), [{ path: 'game/data/pack.gpk', file: 'new' }, { path: 'game/New/a', file: 'a' }]);
+	assert.deepStrictEqual(result, [{ path: 'game/Data/pack.gpk', file: 'new' }, { path: 'game/New/a', file: 'a' }]);
+});
+
 const zh = ['INIZH.big', 'data/genonline_zerohour@1.2.3.gpk'];
 const gen = ['INI.big'];
 
@@ -50,6 +61,10 @@ test('checkFolders refuses a folder without the data pack', () => {
 	const { errors } = checkFolders(['INIZH.big'], gen);
 	assert.strictEqual(errors.length, 1);
 	assert.ok(errors[0].includes('holds the fonts'));
+});
+
+test('checkFolders accepts a folder without the data pack when the page serves it', () => {
+	assert.deepStrictEqual(checkFolders(['INIZH.big'], gen, true), { errors: [] });
 });
 
 test('checkFolders reports swapped folders once', () => {

@@ -36,6 +36,31 @@
 		return { entries: Array.from(seen.values()), skipped, duplicates };
 	}
 
+	// The game looks into the folder that matches its spelling first, so a data folder next to Data hides Data/Scripts.
+	function overlay(entries, extra) {
+		const folders = new Map();
+		for (const { path } of entries) {
+			for (let at = path.indexOf('/'); at !== -1; at = path.indexOf('/', at + 1)) {
+				const folder = path.slice(0, at);
+				if (!folders.has(folder.toLowerCase())) {
+					folders.set(folder.toLowerCase(), folder);
+				}
+			}
+		}
+		const placed = extra.map(({ path, file }) => {
+			const parts = path.split('/');
+			const name = parts.pop();
+			let folder = '';
+			for (const part of parts) {
+				folder = folders.get((folder + part).toLowerCase()) || folder + part;
+				folder += '/';
+			}
+			return { path: folder + name, file };
+		});
+		const names = new Set(placed.map((entry) => entry.path.toLowerCase()));
+		return entries.filter((entry) => !names.has(entry.path.toLowerCase())).concat(placed);
+	}
+
 	function hasPath(paths, wanted) {
 		return paths.some((path) => path.toLowerCase() === wanted);
 	}
@@ -46,7 +71,7 @@
 		return hit ? hit.split('/')[0] : null;
 	}
 
-	function checkFolders(zeroHour, generals) {
+	function checkFolders(zeroHour, generals, packServed) {
 		const errors = [];
 		const picked = { zerohour: zeroHour, generals };
 		for (const kind of ['zerohour', 'generals']) {
@@ -69,7 +94,7 @@
 		}
 		// A swap shows up once per folder, so only one of the two messages stays.
 		const unique = Array.from(new Set(errors));
-		if (unique.length === 0 && !zeroHour.some((path) => DATA_PACK.test(path))) {
+		if (unique.length === 0 && !packServed && !zeroHour.some((path) => DATA_PACK.test(path))) {
 			unique.push('The Zero Hour folder has no data/genonline_zerohour@<version>.gpk. This Generals Online data pack holds the fonts, so the game shows no text without it.');
 		}
 		return { errors: unique };
@@ -80,7 +105,7 @@
 		return entries.filter((entry) => /^game\/(zh_generals\/)?ini(zh)?\.big$/i.test(entry.path) || DATA_PACK.test(entry.path.replace(/^game\//i, '')));
 	}
 
-	const api = { usableParts, mapPicked, checkFolders, probeEntries };
+	const api = { usableParts, mapPicked, overlay, checkFolders, probeEntries };
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = api;
 	} else {
