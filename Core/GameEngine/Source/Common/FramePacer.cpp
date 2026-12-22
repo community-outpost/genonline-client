@@ -44,6 +44,9 @@ FramePacer::FramePacer()
 	m_maxFPS = BaseFps;
 	m_logicTimeScaleFPS = LOGICFRAMES_PER_SECOND;
 	m_updateTime = 1.0f / (Real)BaseFps; // initialized to something to avoid division by zero on first use
+#if defined(GENONLINE)
+	m_cameraUpdateTime.fill(m_updateTime);
+#endif
 	m_logicFramePhase = 1.0f;
 	m_enableFpsLimit = FALSE;
 	m_enableLogicTimeScale = FALSE;
@@ -71,6 +74,10 @@ void FramePacer::update()
 	// Uses a high resolution counter to cap the frame rate more accurately to the desired limit than retail did.
 	const UnsignedInt maxFps = getActualFramesPerSecondLimit();
 	m_updateTime = m_frameRateLimit.wait(maxFps);
+#if defined(GENONLINE)
+	// The cap is the 5 fps floor of getBaseOverUpdateFpsRatio.
+	m_cameraUpdateTime.push(std::min(m_updateTime, 0.2f));
+#endif
 
 	if (TheGameLogic != nullptr)
 	{
@@ -94,6 +101,9 @@ void FramePacer::reset()
 {
 	m_frameRateLimit.reset();
 	m_updateTime = 1.0f / (Real)getActualFramesPerSecondLimit();
+#if defined(GENONLINE)
+	m_cameraUpdateTime.fill(m_updateTime);
+#endif
 	m_logicFramePhase = 1.0f;
 }
 
@@ -217,6 +227,13 @@ Real FramePacer::getBaseOverUpdateFpsRatio(Real minUpdateFps)
 	return (Real)BaseFps / std::max(getUpdateFps(), minUpdateFps);
 }
 
+#if defined(GENONLINE)
+Real FramePacer::getBaseOverCameraUpdateFpsRatio() const
+{
+	return (Real)BaseFps * m_cameraUpdateTime.get();
+}
+
+#endif
 void FramePacer::setTimeFrozen(Bool frozen)
 {
 	m_isTimeFrozen = frozen;

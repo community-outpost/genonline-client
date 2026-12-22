@@ -473,7 +473,12 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			{
 				// Scroll the view
 				// TheSuperHackers @bugfix Mauller 07/06/2025 The camera scrolling is now decoupled from the render update.
+#if defined(GENONLINE)
+				// GenOnline @bugfix arcticdolphin 22/12/2026 The step follows the mean of the last frame times. The time of the last frame alone made the steps uneven, most of all in the frames that run the logic.
+				const Real fpsRatio = TheFramePacer->getBaseOverCameraUpdateFpsRatio();
+#else
 				const Real fpsRatio = TheFramePacer->getBaseOverUpdateFpsRatio();
+#endif
 
 #if defined(GENONLINE)
 				// GenOnline @bugfix arcticdolphin 18/11/2026 One speed factor now serves both axes, so the camera scrolls
