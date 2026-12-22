@@ -590,6 +590,11 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 			unsigned char *vb=(unsigned char*)Lock.Get_Formatted_Vertex_Array();
 			const FVFInfoClass& fvfinfo=PointVerts.FVF_Info();
 
+			// GenOnline @performance arcticdolphin 22/12/2026 The corners of a particle share one colour, so it is converted once, after Ronnin2011 (1c319aa62).
+			const int verticesperpoint = (PointMode == QUADS) ? 4 : 3;
+			unsigned color = current_diffuse ? 0 :
+				DX8Wrapper::Convert_Color_Clamp(Vector4(DefaultPointColor[0],DefaultPointColor[1],DefaultPointColor[2],DefaultPointAlpha));
+
 			for (i = current; i < current + delta; i++)
 			{
 				/// @todo lorenzen sez: use pointer arithmetic throughout this block
@@ -597,13 +602,9 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 				/// @todo lorenzen sez: use a fast while loop
 				// Copy Locations
 				*(Vector3*)(vb+fvfinfo.Get_Location_Offset())=VertexLoc[i];
-				if (current_diffuse) {
-					unsigned color=DX8Wrapper::Convert_Color_Clamp(VertexDiffuse[i]);
-					*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset())=color;
-				}
-				else
-					*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset())=
-						DX8Wrapper::Convert_Color_Clamp(Vector4(DefaultPointColor[0],DefaultPointColor[1],DefaultPointColor[2],DefaultPointAlpha));
+				if (current_diffuse && (i == current || i % verticesperpoint == 0))
+					color=DX8Wrapper::Convert_Color_Clamp(VertexDiffuse[i]);
+				*(unsigned int*)(vb+fvfinfo.Get_Diffuse_Offset())=color;
 				*(Vector2*)(vb+fvfinfo.Get_Tex_Offset(0))=VertexUV[i];
 				vb+=fvfinfo.Get_FVF_Size();
 			}
