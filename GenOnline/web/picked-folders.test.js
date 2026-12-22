@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { usableParts, mapPicked, overlay, checkFolders, probeEntries } = require('./picked-folders.js');
+const { usableParts, relativePath, mapPicked, overlay, hasGenerals, needsGenerals, checkFolders, probeEntries } = require('./picked-folders.js');
 
 const list = (...paths) => paths.map((path) => ({ path, file: { name: path } }));
 const names = (paths) => paths.map((entry) => entry.path);
@@ -11,6 +11,12 @@ test('usableParts refuses empty, dot, backslash and line break names', () => {
 	assert.ok(!usableParts(['game', '..', 'a.ini']));
 	assert.ok(!usableParts(['game', 'a\\b']));
 	assert.ok(!usableParts(['game', 'a\nb']));
+});
+
+test('relativePath drops the picked folder and spells the nested Generals folder as the game does', () => {
+	assert.strictEqual(relativePath('Zero Hour/zh_generals/INI.big'), 'ZH_Generals/INI.big');
+	assert.strictEqual(relativePath('Zero Hour/Data/zh_generals/a.ini'), 'Data/zh_generals/a.ini');
+	assert.strictEqual(relativePath('ZH_GENERALS/INI.big'), 'INI.big');
 });
 
 test('mapPicked places Zero Hour at game and Generals below it', () => {
@@ -30,9 +36,26 @@ test('mapPicked keeps the first of names that differ only in case', () => {
 	assert.deepStrictEqual(duplicates, ['game/data/a.INI']);
 });
 
-test('mapPicked takes the separate Generals over a ZH_Generals folder in Zero Hour', () => {
-	const { entries } = mapPicked(list('INIZH.big', 'zh_generals/INI.big', 'zh_generals/old.big'), list('INI.big'));
+test('mapPicked takes the Generals inside the Zero Hour folder over a separate one', () => {
+	const { entries } = mapPicked(list('INIZH.big', 'ZH_Generals/INI.big'), list('INI.big', 'other.big'));
 	assert.deepStrictEqual(names(entries), ['game/INIZH.big', 'game/ZH_Generals/INI.big']);
+});
+
+test('mapPicked drops a ZH_Generals folder without the game for the separate Generals', () => {
+	const { entries } = mapPicked(list('INIZH.big', 'zh_generals/readme.txt'), list('INI.big'));
+	assert.deepStrictEqual(names(entries), ['game/INIZH.big', 'game/ZH_Generals/INI.big']);
+});
+
+test('needsGenerals asks only for a right Zero Hour folder without Generals', () => {
+	assert.ok(needsGenerals(['INIZH.big'], []));
+	assert.ok(!needsGenerals(['INIZH.big'], ['INI.big']));
+	assert.ok(!needsGenerals(['INIZH.big', 'ZH_GENERALS/ini.BIG'], []));
+	assert.ok(!needsGenerals(['readme.txt'], []));
+	assert.ok(hasGenerals(['zh_generals/INI.big']));
+});
+
+test('checkFolders accepts a Zero Hour folder that holds Generals', () => {
+	assert.deepStrictEqual(checkFolders(zh.concat('ZH_Generals/INI.big'), []), { errors: [] });
 });
 
 test('overlay puts the data pack into the picked Data folder', () => {

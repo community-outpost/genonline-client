@@ -2,24 +2,110 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Generals Online</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generals Online Web client</title>
 <style>
-body { margin: 0; background: #000; color: #ddd; font: 14px sans-serif; }
-#setup { padding: 24px; }
-#setup label { display: block; margin: 12px 0; }
-#game { position: relative; width: 1024px; height: 768px; margin: 0 auto; }
+/* Colours and controls follow the Generals Online website theme. */
+:root {
+	--ground: #0B1114; --panel: #141C1F; --panel-2: #1A2427; --line: #2C3B3F;
+	--txt: #F2EDE0; --mut: #A9A396; --tan: #E3BA6C; --sand: #F7DB9C; --bronze: #BF9048; --ink: #0D151B;
+	--green: #7CC46D; --red: #E5806F;
+	--field: #0E1517; --off: #6E6A60;
+	--ui: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+	--r: 8px; --r-sm: 4px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(1000px 500px at 80% -5%, rgba(227, 186, 108, .08), transparent 60%), var(--ground); color: var(--txt); font: 16px/1.5 var(--ui); }
+body.playing { display: flow-root; background: #000; }
+#setup { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+header { margin-bottom: 24px; }
+.kicker { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--green); }
+.kicker::before { content: ""; width: 24px; height: 6px; background: repeating-linear-gradient(-45deg, var(--tan) 0 3px, transparent 3px 6px); }
+h1 { margin: 8px 0 0; font-size: clamp(30px, 4vw, 40px); line-height: 1.05; font-weight: 700; letter-spacing: .01em; text-transform: uppercase; }
+h1 em { font-style: normal; color: var(--tan); }
+.note { margin: 12px 0 0; color: var(--mut); max-width: 62ch; }
+.card { margin: 0 0 16px; padding: 24px; border: 0; border-radius: var(--r); background: linear-gradient(180deg, var(--panel-2), var(--panel)); box-shadow: inset 0 1px 0 rgba(247, 219, 156, .10), 0 0 0 1px rgba(44, 59, 63, .7); }
+.card h2 { margin: 0 0 4px; font-size: 18px; line-height: 1.3; }
+.card > p { margin: 0 0 16px; color: var(--mut); font-size: 14px; }
+.folder { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line); }
+.folder[hidden] { display: none; }
+.folder:first-of-type { border-top: 0; }
+.folder > label:first-child { grid-column: 1 / 3; font-weight: 700; }
+.folder .detail { grid-row: 2; align-self: center; }
+.folder .btn { grid-row: 2; grid-column: 1; }
+.folder .badge { grid-column: 3; grid-row: 1; }
+.folder .detail { grid-column: 2; margin: 0; font-size: 14px; color: var(--mut); overflow-wrap: anywhere; }
+.badge { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--off); }
+.badge[data-state=ready] { border-color: var(--green); color: var(--green); }
+.btn, button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); color: var(--txt); font: 700 15px/1 var(--ui); cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.btn:hover, button:hover:not(:disabled) { border-color: var(--tan); color: var(--tan); }
+button:active:not(:disabled) { background: var(--panel); }
+button.primary { border-color: var(--tan); background: var(--tan); color: var(--ink); box-shadow: inset 0 -3px 0 var(--bronze); }
+button.primary:hover:not(:disabled) { background: var(--sand); border-color: var(--sand); color: var(--ink); }
+button.primary:active:not(:disabled) { background: var(--tan); box-shadow: inset 0 -1px 0 var(--bronze); }
+button:disabled, input:disabled + .btn { border-color: var(--line); background: transparent; color: var(--off); box-shadow: none; cursor: not-allowed; }
+input:disabled + .btn:hover { color: var(--off); border-color: var(--line); }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+input:focus-visible + .btn { outline: 2px solid var(--sand); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--sand); outline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.actions .hint { flex: 1 1 260px; margin: 0; font-size: 14px; color: var(--mut); }
+.replay { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.replay > label:first-child { font-weight: 700; }
+.replay .row { display: flex; align-items: center; gap: 16px; }
+.replay .detail { margin: 0; font-size: 14px; color: var(--mut); overflow-wrap: anywhere; }
+#status { margin: 0 0 16px; padding: 12px 16px; border-radius: var(--r-sm); border: 1px solid var(--line); border-left: 4px solid var(--tan); background: var(--field); font-size: 14px; overflow-wrap: anywhere; }
+#status:empty { display: none; }
+#status[data-kind=error] { border-left-color: var(--red); }
+#game { position: relative; width: 1024px; height: 768px; margin: 0 auto; background: #000; }
+body:not(.playing) #game { display: none; }
 #game canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 #screen { pointer-events: none; }
 </style>
 </head>
 <body>
 <div id="setup">
-<p>Choose your Zero Hour and Generals game folders, then press Play. The game reads them in place. Import keeps a copy in the browser storage, so later visits can play without choosing the folders again.</p>
-<label>Zero Hour folder <input type="file" id="zerohour" webkitdirectory></label>
-<label>Generals folder <input type="file" id="generals" webkitdirectory></label>
-<button id="import">Import</button> <button id="play" disabled>Play</button>
-<label>Watch a Zero Hour replay <input type="file" id="replay" accept=".rep" disabled></label>
-<p id="status"></p>
+<header>
+<span class="kicker">Web client</span>
+<h1>Generals <em>Online</em></h1>
+<p class="note">This is a test build for testers who own the game. It reads your own Zero Hour folder in the browser, and nothing is uploaded.</p>
+</header>
+<p id="status" role="status" aria-live="polite"></p>
+<section class="card" aria-labelledby="folders-title">
+<h2 id="folders-title">1. Game folder</h2>
+<p>The game reads the folder in place. Chrome asks to upload the files, but they stay on this computer.</p>
+<div class="folder">
+<label for="zerohour">Zero Hour folder</label>
+<span class="badge" id="zerohour-badge" data-state="missing">Missing</span>
+<input type="file" id="zerohour" class="vh" webkitdirectory>
+<label class="btn" for="zerohour" aria-hidden="true">Choose folder</label>
+<p class="detail" id="zerohour-detail">No folder chosen.</p>
+</div>
+<div class="folder" id="generals-row" hidden>
+<label for="generals">Generals folder</label>
+<span class="badge" id="generals-badge" data-state="missing">Missing</span>
+<input type="file" id="generals" class="vh" webkitdirectory>
+<label class="btn" for="generals" aria-hidden="true">Choose folder</label>
+<p class="detail" id="generals-detail">No folder chosen.</p>
+</div>
+</section>
+<section class="card" aria-labelledby="play-title">
+<h2 id="play-title">2. Play</h2>
+<p>Play starts the game from the chosen folder. Import keeps a copy in the browser storage, so later visits can play without choosing the folder again.</p>
+<div class="actions">
+<button id="play" class="primary" disabled>Play</button>
+<button id="import">Import</button>
+<p class="hint">Import copies the game into browser storage and needs up to 2.6 GB of free space.</p>
+</div>
+<div class="replay">
+<label for="replay">Watch a Zero Hour replay</label>
+<div class="row">
+<input type="file" id="replay" class="vh" accept=".rep" disabled>
+<label class="btn" for="replay" aria-hidden="true">Choose replay</label>
+<p class="detail" id="replay-detail">No replay chosen.</p>
+</div>
+</div>
+</section>
 </div>
 <div id="game">
 <canvas id="canvas" width="1024" height="768" tabindex="0"></canvas>
@@ -28,6 +114,22 @@ body { margin: 0; background: #000; color: #ddd; font: 14px sans-serif; }
 <script src="picked-folders.js"></script>
 <script>
 const status = document.getElementById('status');
+
+function setStatus(text, kind) {
+	status.textContent = text;
+	status.dataset.kind = kind || 'info';
+}
+
+function showFolder(id) {
+	const files = document.getElementById(id).files;
+	const ready = files.length > 0;
+	const badge = document.getElementById(id + '-badge');
+	badge.dataset.state = ready ? 'ready' : 'missing';
+	badge.textContent = ready ? 'Ready' : 'Missing';
+	document.getElementById(id + '-detail').textContent = ready
+		? files[0].webkitRelativePath.split('/')[0] + ', ' + files.length.toLocaleString() + ' files'
+		: 'No folder chosen.';
+}
 
 // Each page has its own channel so two games in one browser do not show each other's frames.
 const presentChannel = 'genonline-present-' + crypto.randomUUID();
@@ -60,11 +162,23 @@ new BroadcastChannel(presentChannel).onmessage = (event) => {
 };
 
 function filesOf(input) {
-	return Array.from(input.files, (file) => ({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file }));
+	return Array.from(input.files, (file) => ({ path: PickedFolders.relativePath(file.webkitRelativePath), file }));
+}
+
+function pathsOf(id) {
+	return filesOf(document.getElementById(id)).map((entry) => entry.path);
 }
 
 function foldersPicked() {
-	return document.getElementById('zerohour').files.length > 0 && document.getElementById('generals').files.length > 0;
+	return document.getElementById('zerohour').files.length > 0;
+}
+
+function showGenerals() {
+	const zeroHour = pathsOf('zerohour');
+	document.getElementById('generals-row').hidden = !PickedFolders.needsGenerals(zeroHour, []);
+	if (PickedFolders.hasGenerals(zeroHour)) {
+		document.getElementById('zerohour-detail').textContent += ', Generals included';
+	}
 }
 
 function pickedFiles() {
@@ -74,8 +188,7 @@ function pickedFiles() {
 let packServed = false;
 
 function checkPicked() {
-	const paths = (id) => filesOf(document.getElementById(id)).map((entry) => entry.path);
-	return PickedFolders.checkFolders(paths('zerohour'), paths('generals'), packServed);
+	return PickedFolders.checkFolders(pathsOf('zerohour'), pathsOf('generals'), packServed);
 }
 
 let pickedError = '';
@@ -121,7 +234,7 @@ function pickedFilesModule(files) {
 	};
 }
 
-function importFolder(input, target, keep) {
+function importFolder(input, target) {
 	return new Promise((resolve, reject) => {
 		const worker = new Worker('import-worker.js');
 		worker.onmessage = (event) => {
@@ -129,14 +242,14 @@ function importFolder(input, target, keep) {
 				worker.terminate();
 				event.data.error ? reject(new Error(event.data.error)) : resolve(event.data.skipped);
 			} else {
-				status.textContent = target.join('/') + ': ' + event.data.progress + ' of ' + event.data.total;
+				setStatus(target.join('/') + ': ' + event.data.progress + ' of ' + event.data.total);
 			}
 		};
 		worker.onerror = (event) => {
 			worker.terminate();
 			reject(new Error(event.message));
 		};
-		worker.postMessage({ target, keep, files: filesOf(input) });
+		worker.postMessage({ target, files: filesOf(input) });
 	});
 }
 
@@ -173,13 +286,17 @@ async function showImportState() {
 	const check = ++stateCheck;
 	let ready = false;
 	let message = '';
-	if (foldersPicked()) {
+	let kind = 'info';
+	if (PickedFolders.needsGenerals(pathsOf('zerohour'), pathsOf('generals'))) {
+		message = 'This Zero Hour folder holds no ZH_Generals folder with the Generals files, so choose the Generals folder too.';
+	} else if (foldersPicked()) {
 		const folders = checkPicked();
 		ready = folders.errors.length === 0;
+		kind = ready ? 'info' : 'error';
 		message = folders.errors.join(' ');
 	} else {
 		ready = await hasImport();
-		message = ready ? '' : 'Choose the game folders, or import them, before you play.';
+		message = ready ? '' : 'Choose the Zero Hour folder before you play.';
 	}
 	// The folders can change while the storage answers, and the newer check shows its own result.
 	if (busy || check !== stateCheck) {
@@ -187,11 +304,17 @@ async function showImportState() {
 	}
 	gameButtons.forEach((button) => button.disabled = !ready);
 	document.getElementById('import').disabled = foldersPicked() && !ready;
-	status.textContent = message;
+	setStatus(message, kind);
 }
 
-document.getElementById('zerohour').onchange = showImportState;
-document.getElementById('generals').onchange = showImportState;
+for (const id of ['zerohour', 'generals']) {
+	document.getElementById(id).onchange = () => {
+		showFolder('zerohour');
+		showFolder('generals');
+		showGenerals();
+		showImportState();
+	};
+}
 
 // The game reads replays from its user data folder, which sits under HOME in browser storage.
 const replayFolder = ['home', '.local', 'share', 'Command and Conquer Generals Zero Hour Data', 'Replays'];
@@ -233,8 +356,8 @@ async function savePacks(packs) {
 document.getElementById('import').onclick = async () => {
 	const zeroHour = document.getElementById('zerohour');
 	const generals = document.getElementById('generals');
-	if (zeroHour.files.length === 0 || generals.files.length === 0) {
-		status.textContent = 'Choose the Zero Hour folder and the Generals folder first.';
+	if (zeroHour.files.length === 0) {
+		setStatus('Choose the Zero Hour folder first.', 'error');
 		return;
 	}
 	if (checkPicked().errors.length > 0) {
@@ -249,9 +372,12 @@ document.getElementById('import').onclick = async () => {
 				throw error;
 			}
 		});
-		const skipped = (await importFolder(zeroHour, ['game'], 'ZH_Generals')).concat(await importFolder(generals, ['game', 'ZH_Generals'], null));
+		const skipped = await importFolder(zeroHour, ['game']);
+		if (!PickedFolders.hasGenerals(pathsOf('zerohour'))) {
+			skipped.push(...await importFolder(generals, ['game', 'ZH_Generals']));
+		}
 		await root.getFileHandle(importMarker, { create: true });
-		status.textContent = 'Import finished.';
+		setStatus('Import finished.');
 		if (skipped.length > 0) {
 			const more = skipped.length > 10 ? ' and ' + (skipped.length - 10) + ' more' : '';
 			status.textContent += ' Skipped files with names the browser storage does not allow: ' + skipped.slice(0, 10).join(', ') + more + '.';
@@ -260,7 +386,7 @@ document.getElementById('import').onclick = async () => {
 	} catch (error) {
 		setBusy(false);
 		await showImportState();
-		status.textContent = 'Import failed: ' + error.message + '.';
+		setStatus('Import failed: ' + error.message + '.', 'error');
 		return;
 	}
 	setBusy(false);
@@ -268,7 +394,7 @@ document.getElementById('import').onclick = async () => {
 
 async function start(args, files) {
 	let picked;
-	status.textContent = 'Loading the data pack of this build.';
+	setStatus('Loading the data pack of this build.');
 	try {
 		const packs = await servedPacks();
 		if (files) {
@@ -279,10 +405,11 @@ async function start(args, files) {
 	} catch (error) {
 		setBusy(false);
 		await showImportState();
-		status.textContent = 'Loading the data pack failed: ' + error.message + '. Press Play to try again.';
+		setStatus('Loading the data pack failed: ' + error.message + '. Press Play to try again.', 'error');
 		return;
 	}
 	document.getElementById('setup').style.display = 'none';
+	document.body.classList.add('playing');
 	fitGame();
 	window.addEventListener('resize', fitGame);
 	let lastError = '';
@@ -300,7 +427,7 @@ async function start(args, files) {
 			window.removeEventListener('resize', fitGame);
 			game.removeAttribute('style');
 			const reason = code !== 0 && (pickedError || lastError) ? ': ' + (pickedError || lastError) : '';
-			status.textContent = 'The game exited with code ' + code + reason + '. Reload the page to play again.';
+			setStatus('The game exited with code ' + code + reason + '. Reload the page to play again.', 'error');
 			document.getElementById('setup').style.display = '';
 		},
 	};
@@ -313,7 +440,7 @@ async function start(args, files) {
 async function startChecked(args) {
 	setBusy(true);
 	// A linked replay starts on its own, so the folders can change after the last check.
-	if (foldersPicked() && checkPicked().errors.length > 0) {
+	if (PickedFolders.needsGenerals(pathsOf('zerohour'), pathsOf('generals')) || (foldersPicked() && checkPicked().errors.length > 0)) {
 		setBusy(false);
 		showImportState();
 		return;
@@ -327,7 +454,7 @@ async function startChecked(args) {
 		} catch (error) {
 			setBusy(false);
 			await showImportState();
-			status.textContent = 'A chosen file cannot be read, so choose the folders again: ' + error.message + '.';
+			setStatus('A chosen file cannot be read, so choose the folders again: ' + error.message + '.', 'error');
 			return;
 		}
 	}
@@ -356,11 +483,17 @@ async function watchReplay(name, data) {
 		setBusy(false);
 		document.getElementById('import').disabled = false;
 		await showImportState();
-		status.textContent = 'Loading the replay failed: ' + error.message + '.';
+		setStatus('Loading the replay failed: ' + error.message + '.', 'error');
 		return;
 	}
 	startChecked(['-replay', name]);
 }
+
+// The replay input is cleared after a pick, so a capture listener reads the name first.
+document.getElementById('replay').addEventListener('change', (event) => {
+	const file = event.target.files[0];
+	document.getElementById('replay-detail').textContent = file ? file.name : 'No replay chosen.';
+}, true);
 
 document.getElementById('replay').onchange = (event) => {
 	const file = event.target.files[0];
@@ -369,7 +502,7 @@ document.getElementById('replay').onchange = (event) => {
 		return;
 	}
 	if (file.name.includes('/') || file.name.includes('\\')) {
-		status.textContent = 'The replay file name cannot contain a folder separator.';
+		setStatus('The replay file name cannot contain a folder separator.', 'error');
 		return;
 	}
 	watchReplay(file.name, file);
@@ -407,11 +540,11 @@ async function startFromAddress() {
 	try {
 		url = new URL(address, location.href);
 	} catch {
-		status.textContent = 'The replay address is not a valid address.';
+		setStatus('The replay address is not a valid address.', 'error');
 		return;
 	}
 	const watch = () => {
-		status.textContent = 'Loading the replay from ' + url + '.';
+		setStatus('Loading the replay from ' + url + '.');
 		watchReplay(replayName(url), fetchReplay(url));
 	};
 	// A click on Play during the storage check would start a second game next to the replay.
@@ -420,7 +553,7 @@ async function startFromAddress() {
 		pendingReplay = watch;
 		setBusy(false);
 		await showImportState();
-		status.textContent = 'Choose the game folders, then press Play to watch the linked replay.';
+		setStatus('Choose the Zero Hour folder, then press Play to watch the linked replay.');
 		return;
 	}
 	watch();
