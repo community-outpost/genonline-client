@@ -1673,7 +1673,13 @@ void W3DView::update()
 			m_heightAboveGround = m_currentHeightAboveGround;
 		}
 
+#if defined(GENONLINE)
+		// GenOnline @bugfix arcticdolphin 22/12/2026 The scroll amount of one frame shrinks with the frame time and ScrollAmountCutoff is a speed per base frame.
+		// Without the division a high frame rate counts fast scrolling as slow and moves the camera height over every bump while scrolling.
+		const Real scrollLenSqr = m_scrollAmount.lengthSqr() / sqr(TheFramePacer->getBaseOverCameraUpdateFpsRatio());
+#else
 		const Real scrollLenSqr = m_scrollAmount.lengthSqr();
+#endif
 		const Bool isScrolling = scrollLenSqr > FLT_EPSILON;
 		const Bool isScrollingTooFast = scrollLenSqr >= m_scrollAmountCutoffSqr;
 		const Bool isWithinHeightConstraints = isWithinCameraHeightConstraints();
