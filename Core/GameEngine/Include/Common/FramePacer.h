@@ -19,6 +19,9 @@
 #pragma once
 
 #include "Common/FrameRateLimit.h"
+#if defined(GENONLINE)
+#include "Common/GenOnlineFrameTimeAverage.h"
+#endif
 
 
 // TheSuperHackers @todo Use unsigned integers for fps values
@@ -52,6 +55,9 @@ public:
 	Real getUpdateTime() const; ///< Get the last update delta time in seconds.
 	Real getUpdateFps() const; ///< Get the last update fps.
 	Real getBaseOverUpdateFpsRatio(Real minUpdateFps = 5.0f); ///< Get the last engine base over update fps ratio. Used to scale user inputs to a frame rate independent speed.
+#if defined(GENONLINE)
+	Real getBaseOverCameraUpdateFpsRatio() const; ///< Get the engine base over update fps ratio from the mean of the last frame times. Used to move the camera in even steps at the same speed.
+#endif
 
 	void setTimeFrozen(Bool frozen); ///< Set time frozen. Allows scripted camera movement.
 	void setGameHalted(Bool halted); ///< Set game halted. Does not allow scripted camera movement.
@@ -90,6 +96,9 @@ protected:
 	void updatePerformanceLog();
 
 	FrameRateLimit m_frameRateLimit;
+#if defined(GENONLINE)
+	GenOnlineFrameTimeAverage m_cameraUpdateTime; ///< Mean of the last update delta times in seconds, each capped at 200 ms
+#endif
 
 #if defined(GENONLINE)
 	Int getSituationCappedFramesPerSecondLimit(Int fps) const; ///< Cap rendering in the menus and on the shell map at 60 fps and without focus at the logic rate.
