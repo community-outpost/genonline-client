@@ -9959,9 +9959,29 @@ static bool ForcePointFilterEnabled()
 
 static bool IsStrategyCenterSlabTexture(TextureBaseClass *texture);
 
+static bool IsScreenSpace2DDraw()
+{
+    if (g_views.overlay2DActive)
+    {
+        return true;
+    }
+    // Camera-space particles and smudges also draw with an identity view,
+    // but keep the camera perspective projection. Only infer 2D when both
+    // the view and projection match screen-space drawing.
+    return !g_views.renderToTexture && !g_views.waterOverrideActive
+        && !g_views.waterOverlayActive
+        && !g_views.effectOverlayActive && !g_views.inSortFlush
+        && IsIdentityViewMatrix(g_frame.view) && IsNonPerspectiveProjection(g_frame.proj);
+}
+
 static uint32_t GetCurrentStageSamplerFlags(unsigned stage)
 {
     uint32_t flags = (stage < 4) ? g_draw.samplerFlags[stage] : 0;
+    // GenOnline @bugfix arcticdolphin 23/12/2026 An image stretched along one axis makes the anisotropic filter sample past its edges, which drew a dark line between the pieces of the power bar.
+    if ((flags & (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC)) != 0 && IsScreenSpace2DDraw())
+    {
+        flags &= ~(BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC);
+    }
     if (stage == 0 && IsStrategyCenterSlabTexture(g_draw.sourceTextures[stage]))
     {
         flags &= ~(BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC);
@@ -13806,19 +13826,7 @@ void SubmitEngineDraw(unsigned short start_index,
     // draw even if Set_View_Identity wasn't called. This catches draws
     // where DX8 state restores clear g_views.overlay2DActive between the
     // Set_View_Identity call and the actual Draw_Triangles.
-    bool is2D = g_views.overlay2DActive;
-    if (!is2D && !g_views.renderToTexture && !g_views.waterOverrideActive
-        && !g_views.waterOverlayActive
-        && !g_views.effectOverlayActive && !g_views.inSortFlush)
-    {
-        // Camera-space particles and smudges also draw with an identity view,
-        // but keep the camera perspective projection. Only infer 2D when both
-        // the view and projection match screen-space drawing.
-        if (IsIdentityViewMatrix(g_frame.view) && IsNonPerspectiveProjection(g_frame.proj))
-        {
-            is2D = true;
-        }
-    }
+    const bool is2D = IsScreenSpace2DDraw();
 
     bgfx::ViewId submitView;
     if (g_views.smudgeActive)
