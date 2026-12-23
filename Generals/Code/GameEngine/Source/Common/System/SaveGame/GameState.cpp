@@ -1004,6 +1004,11 @@ AsciiString GameState::portableMapPathToRealMapPath(const AsciiString& in) const
 		return AsciiString::TheEmptyString;
 	}
 
+#if defined(GENONLINE) && !defined(_WIN32)
+	// GenOnline @bugfix arcticdolphin 23/12/2026 The save folder keeps its letter case, because the check for that folder compares the case here.
+	if (containingBasePath == getSaveDirectory())
+		return prefix;
+#endif
 	prefix.toLower();
 	return prefix;
 }
