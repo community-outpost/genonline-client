@@ -2024,6 +2024,8 @@ void DX8TextureCategoryClass::Render()
 					oldMapper->Set_LastUsedSyncTime(WW3D::Get_Sync_Time());	//make sure zero time passes for the mapper.
 					oldMapper->Get_Current_UV_Offset(oldUVOffset);
 					oldMapper->Set_Current_UV_Offset(matOverride->customUVOffset);
+					// GenOnline @bugfix arcticdolphin 23/12/2026 The bgfx backend reads the mapper when the material is set and not when it draws, so tank treads never rolled.
+					Renderer::Set_Material(vmaterial);
 				}
 				else
 					oldMapper=nullptr;
