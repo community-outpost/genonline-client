@@ -126,6 +126,9 @@ private:
 
 	Bucket*				m_sockets[SOCKET_COUNT];			///< Catalog of all Buckets already generated
 	UnsignedInt		m_nextID;											///< Next available ID
+#if defined(GENONLINE)
+	std::vector<const Bucket*> m_bucketByKey;		///< The bucket of every key, the first key is 1
+#endif
 
 };
 
