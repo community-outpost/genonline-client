@@ -85,6 +85,9 @@ void NameKeyGenerator::freeSockets()
 		}
 		m_sockets[i] = nullptr;
 	}
+#if defined(GENONLINE)
+	m_bucketByKey.clear();
+#endif
 
 }
 
@@ -111,6 +114,11 @@ inline UnsignedInt calcHashForLowercaseString(const char* p)
 //-------------------------------------------------------------------------------------------------
 AsciiString NameKeyGenerator::keyToName(NameKeyType key)
 {
+#if defined(GENONLINE)
+	// GenOnline @performance arcticdolphin 23/12/2026 A save looks up the name of every module of every object, and a search through all names took most of its time.
+	const size_t index = (size_t)key - 1;
+	return index < m_bucketByKey.size() ? m_bucketByKey[index]->m_nameString : AsciiString::TheEmptyString;
+#else
 	for (Int i = 0; i < SOCKET_COUNT; ++i)
 	{
 		for (Bucket *b = m_sockets[i]; b; b = b->m_nextInSocket)
@@ -120,6 +128,7 @@ AsciiString NameKeyGenerator::keyToName(NameKeyType key)
 		}
 	}
 	return AsciiString::TheEmptyString;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -228,6 +237,9 @@ NameKeyType NameKeyGenerator::createNameKey(UnsignedInt hash, const AsciiString&
 	b->m_nameString = name;
 	b->m_nextInSocket = m_sockets[hash];
 	m_sockets[hash] = b;
+#if defined(GENONLINE)
+	m_bucketByKey.push_back(b);
+#endif
 
 	NameKeyType result = b->m_key;
 
