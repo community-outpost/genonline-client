@@ -1760,7 +1760,17 @@ int HLodClass::Get_Sub_Object_Bone_Index(RenderObjClass * subobj) const
 //Custom version of above function for cases where we know the lod/model index. -MW
 int HLodClass::Get_Sub_Object_Bone_Index(int LodIndex, int ModelIndex)	const
 {
-	return Lod[LodIndex][ModelIndex].BoneIndex;
+	// GenOnline @bugfix arcticdolphin 23/12/2026 Callers loop to Get_Num_Sub_Objects(), which also counts the attached models, and read past this level of detail, after DoMiNaToR's Zero Hour Remastered 173d7035c.
+	if (ModelIndex < Lod[LodIndex].Count())
+		return Lod[LodIndex][ModelIndex].BoneIndex;
+
+	int index = ModelIndex;
+	for (int lod = 0; lod < LodCount; lod++) {
+		if (index < Lod[lod].Count())
+			return Lod[lod][index].BoneIndex;
+		index -= Lod[lod].Count();
+	}
+	return index < AdditionalModels.Count() ? AdditionalModels[index].BoneIndex : 0;
 }
 
 int HLodClass::Add_Sub_Object_To_Bone(RenderObjClass * subobj,int boneindex)
