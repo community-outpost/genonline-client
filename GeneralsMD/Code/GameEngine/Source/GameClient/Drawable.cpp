@@ -2782,6 +2782,15 @@ static Real getStatusArtScale()
 	return (Real)TheDisplay->getHeight() / 768.0f * getUnitInfoCurve();
 }
 
+// GenOnline @bugfix arcticdolphin 23/12/2026 Text over a drawable keeps its size against the drawable while the camera zooms, within limits that keep it readable.
+static GameFont* getCaptionFont()
+{
+	const Real resolution = std::max(TheDisplay->getWidthScale(), TheDisplay->getHeightScale());
+	const Real zoomScale = resolution > 0.0f ? std::clamp(TheInGameUI->getUnitInfoScaleFactor() / resolution, 0.5f, 1.5f) : 1.0f;
+	const Int pointSize = TheGlobalLanguageData->adjustFontSize(TheInGameUI->getDrawableCaptionPointSize());
+	return TheFontLibrary->getFont(TheInGameUI->getDrawableCaptionFontName(), REAL_TO_INT(pointSize * zoomScale + 0.5f), TheInGameUI->isDrawableCaptionBold());
+}
+
 // The bomb clock art is 64 pixels, twice the other status icons, so it draws at half its size.
 static const Real BOMB_ICON_ART_SIZE = 0.5f;
 
@@ -3933,6 +3942,9 @@ void Drawable::drawConstructPercent( const IRegion2D *healthBarRegion )
 	// draw the text
 	Color color = GameMakeColor( 255, 255, 255, 255 );
 	Color dropColor = GameMakeColor( 0, 0, 0, 255 );
+#if defined(GENONLINE)
+	m_constructDisplayString->setFont( getCaptionFont() );
+#endif
 	screen.x -= (m_constructDisplayString->getWidth() / 2);
 	m_constructDisplayString->draw( screen.x, screen.y, color, dropColor );
 
@@ -3953,6 +3965,9 @@ void Drawable::drawCaption( const IRegion2D *healthBarRegion )
 
 	// convert drawable center position to screen coords
 	TheTacticalView->worldToScreen( &pos, &screen );
+#if defined(GENONLINE)
+	m_captionDisplayString->setFont( getCaptionFont() );
+#endif
 	screen.x -= (m_captionDisplayString->getWidth() / 2);
 
 	// draw background
