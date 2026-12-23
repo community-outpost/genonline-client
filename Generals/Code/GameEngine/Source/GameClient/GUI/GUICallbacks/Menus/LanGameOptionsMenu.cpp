@@ -672,6 +672,11 @@ static void handleAllowObserversClick()
 static void handleStartingCashSelection()
 {
 	LANGameInfo *myGame = TheLAN->GetMyGame();
+#if defined(GENONLINE)
+  // GenOnline @bugfix arcticdolphin 23/12/2026 The screen of a guest only shows the setting of the host, and a refresh of it does not clear the accepts.
+  if (myGame != nullptr && !myGame->amIHost())
+    return;
+#endif
 
 	if (myGame && comboBoxStartingCash)
 	{
