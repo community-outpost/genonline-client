@@ -133,7 +133,14 @@ void LANAPI::handleGameAnnounce( LANMessage *msg, UnsignedInt senderIP )
 				delete game;
 				return;
 			}
+#if defined(GENONLINE)
+			// GenOnline @bugfix arcticdolphin 23/12/2026 A direct connect joins once, so a later announcement of the same host does not join again by itself.
+			const UnsignedInt remoteIP = m_directConnectRemoteIP;
+			m_directConnectRemoteIP = 0;
+			RequestGameJoin(game, remoteIP);
+#else
 			RequestGameJoin(game, m_directConnectRemoteIP);
+#endif
 		}
 	}
 	else

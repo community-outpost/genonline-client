@@ -590,6 +590,10 @@ void LANAPI::update()
 			m_inLobby = true;
 			break;
 		case ACT_JOINDIRECTCONNECT:
+#if defined(GENONLINE)
+			// GenOnline @bugfix arcticdolphin 23/12/2026 A host that answers after the timeout does not pull the player into its game.
+			m_directConnectRemoteIP = 0;
+#endif
 			OnGameJoin(RET_TIMEOUT, nullptr);
 			m_pendingAction = ACT_NONE;
 			m_currentGame = nullptr;
