@@ -95,19 +95,18 @@ void copyTypeName(const EXCEPTION_RECORD *record, char *out)
 }
 
 // Follows the frame chain from the throw within the stack of the thread. A frame built without a frame pointer ends the walk early.
-int walkFrames(const CONTEXT *context, void **frames)
+// The count grows with every stored frame, so a walk that faults keeps the frames before the fault.
+void walkFrames(const CONTEXT *context, ThrowSite &site)
 {
 #if defined(_M_ARM64)
-	frames[0] = reinterpret_cast<void *>(context->Pc);
-	return 1;
+	site.frames[site.count++] = reinterpret_cast<void *>(context->Pc);
 #elif defined(_WIN64)
 	CONTEXT caller = *context;
 	// The copy leaves out the extended state that follows the original, so the unwinder must not look for it.
 	caller.ContextFlags = CONTEXT_FULL;
-	int count = 0;
-	while (count < THROW_FRAMES && caller.Rip != 0)
+	while (site.count < THROW_FRAMES && caller.Rip != 0)
 	{
-		frames[count++] = reinterpret_cast<void *>(caller.Rip);
+		site.frames[site.count++] = reinterpret_cast<void *>(caller.Rip);
 		DWORD64 imageBase = 0;
 		PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(caller.Rip, &imageBase, nullptr);
 		if (function == nullptr)
@@ -116,27 +115,24 @@ int walkFrames(const CONTEXT *context, void **frames)
 		DWORD64 establisherFrame = 0;
 		RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, caller.Rip, function, &caller, &handlerData, &establisherFrame, nullptr);
 	}
-	return count;
 #else
 	const NT_TIB *tib = reinterpret_cast<const NT_TIB *>(NtCurrentTeb());
 	const ULONG_PTR low = reinterpret_cast<ULONG_PTR>(tib->StackLimit);
 	const ULONG_PTR high = reinterpret_cast<ULONG_PTR>(tib->StackBase);
-	int count = 0;
-	frames[count++] = reinterpret_cast<void *>(context->Eip);
+	site.frames[site.count++] = reinterpret_cast<void *>(context->Eip);
 	ULONG_PTR frame = context->Ebp;
-	while (count < THROW_FRAMES && frame >= low && frame + 2 * sizeof(ULONG_PTR) <= high && (frame & (sizeof(ULONG_PTR) - 1)) == 0)
+	while (site.count < THROW_FRAMES && frame >= low && frame + 2 * sizeof(ULONG_PTR) <= high && (frame & (sizeof(ULONG_PTR) - 1)) == 0)
 	{
 		const ULONG_PTR *slots = reinterpret_cast<const ULONG_PTR *>(frame);
 		const ULONG_PTR returnAddress = slots[1];
 		const ULONG_PTR next = slots[0];
 		if (returnAddress == 0)
 			break;
-		frames[count++] = reinterpret_cast<void *>(returnAddress);
+		site.frames[site.count++] = reinterpret_cast<void *>(returnAddress);
 		if (next <= frame)
 			break;
 		frame = next;
 	}
-	return count;
 #endif
 }
 
@@ -154,7 +150,7 @@ LONG CALLBACK recordThrow(EXCEPTION_POINTERS *pointers)
 	site.count = 0;
 	__try
 	{
-		site.count = walkFrames(pointers->ContextRecord, site.frames);
+		walkFrames(pointers->ContextRecord, site);
 		copyTypeName(record, site.typeName);
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER)
