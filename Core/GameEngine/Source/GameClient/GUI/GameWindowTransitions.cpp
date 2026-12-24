@@ -253,6 +253,13 @@ void TransitionWindow::unlinkGameWindow(GameWindow* win)
 	if(m_transition)
 		m_transition->unlinkGameWindow(win);
 	m_win = nullptr;
+
+	// GenOnline @bugfix arcticdolphin 24/12/2026 A transition cannot finish without its window, and the load screen waits for it before a match starts.
+	if(transitionStyleNeedsWindow(m_style))
+	{
+		delete m_transition;
+		m_transition = nullptr;
+	}
 }
 
 Int TransitionWindow::getTotalFrames()
