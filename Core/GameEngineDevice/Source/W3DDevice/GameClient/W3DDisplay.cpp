@@ -111,6 +111,7 @@ static void drawFramerateBar();
 #include "WW3D2/rddesc.h"
 #if defined(GENONLINE)
 #include "WW3D2/dx8wrapper.h"
+#include "GameNetwork/GenOnline/GenOnlineClientOptions.h"
 #include "GameNetwork/GenOnline/GenOnlineInit.h"
 #include "Common/GameEngine.h"
 #endif
@@ -1198,12 +1199,18 @@ static Bool genOnlineRetryRenderWithD3D9Ex()
 	GenOnlineServicesManager::TagRenderBackend();
 	Renderer::Set_Present_Device_Options(settings.Render_UseD3D9Ex(), settings.Render_UseBorderless());
 	Renderer::Set_Present_VSync(settings.Graphics_VSync());
+	// GenOnline @feature peterfares 23/12/2026 A D3D9Ex fallback keeps the chosen borderless aspect ratio.
 	if (!TheGlobalData->m_windowed && Renderer::Is_Present_Borderless())
 	{
 		MONITORINFO monitor = {sizeof(MONITORINFO)};
 		::GetMonitorInfo(::MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTOPRIMARY), &monitor);
-		TheWritableGlobalData->m_xResolution = monitor.rcMonitor.right - monitor.rcMonitor.left;
-		TheWritableGlobalData->m_yResolution = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+		const int monitorW = monitor.rcMonitor.right - monitor.rcMonitor.left;
+		const int monitorH = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+		int targetW = monitorW;
+		int targetH = monitorH;
+		GenOnlineClientOptions::ComputeBorderlessResolution(monitorW, monitorH, settings.Render_BorderlessAspect(), targetW, targetH);
+		TheWritableGlobalData->m_xResolution = targetW;
+		TheWritableGlobalData->m_yResolution = targetH;
 	}
 	return WW3D::Init( ApplicationHWnd ) == WW3D_ERROR_OK;
 }
@@ -1311,12 +1318,18 @@ void W3DDisplay::init()
 		// GenOnline @feature arcticdolphin 03/12/2026 The vsync setting of settings.client.json is in place before the first device is created.
 		Renderer::Set_Present_VSync(GenOnlineServicesManager::Settings.Graphics_VSync());
 		// GenOnline @feature arcticdolphin 01/12/2026 Borderless runs at the desktop resolution of its monitor.
+		// GenOnline @feature peterfares 13/12/2026 Borderless may pillarbox or letterbox to the chosen borderless aspect ratio.
 		if (!TheGlobalData->m_windowed && Renderer::Is_Present_Borderless())
 		{
 			MONITORINFO monitor = {sizeof(MONITORINFO)};
 			::GetMonitorInfo(::MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTOPRIMARY), &monitor);
-			TheWritableGlobalData->m_xResolution = monitor.rcMonitor.right - monitor.rcMonitor.left;
-			TheWritableGlobalData->m_yResolution = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+			const int monitorW = monitor.rcMonitor.right - monitor.rcMonitor.left;
+			const int monitorH = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+			int targetW = monitorW;
+			int targetH = monitorH;
+			GenOnlineClientOptions::ComputeBorderlessResolution(monitorW, monitorH, GenOnlineServicesManager::Settings.Render_BorderlessAspect(), targetW, targetH);
+			TheWritableGlobalData->m_xResolution = targetW;
+			TheWritableGlobalData->m_yResolution = targetH;
 		}
 #endif
 #if defined(SAGE_USE_SDL3)
