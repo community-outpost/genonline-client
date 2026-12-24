@@ -137,6 +137,13 @@ void BIGFileSystem::init() {
       loadArchiveFilesFromDirectory(installPath, "*.big");
 #endif
 #endif
+
+#if defined(GENONLINE)
+	// GenOnline @bugfix Okladnoj 24/12/2026 The data packs are mounted with the game folders and not in loadMods, so the reads
+	// before loadMods, like GameData.ini, see a data pack as they see a mod in the game folder.
+	const GenOnlineSettings& settings = GenOnlineServicesManager::Settings;
+	mountDataPacks(settings.Data_HasInclude() ? &settings.Data_Include() : nullptr);
+#endif
 }
 
 void BIGFileSystem::reset() {
@@ -414,13 +421,11 @@ void BIGFileSystem::loadMods()
 	applyDataExcludes(settings.Data_ExcludePaths());
 
 	// Order, highest first: loose files of the game folder, the GO menu layouts of the genonline_ data packs, -mod and -modDir, the BIGs of the game folders that are not retail (data.exclude removes some),
-	// the data packs of data.include or the baseline pack, the retail archives. The BIGs of the game folders were mounted by init().
+	// the data packs of data.include or the baseline pack, the retail archives. The BIGs of the game folders and the data packs were mounted by init().
 	for (const std::string& line : GenOnlineGameFolder::SelectionLog())
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "%s", line.c_str());
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "Generals data: %s", m_generalsBaseSource.isEmpty() ? "none" : m_generalsBaseSource.str());
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "Game folder archives above the data packs: %d", static_cast<int>(m_gameFolderArchives.size()));
-
-	mountDataPacks(settings.Data_HasInclude() ? &settings.Data_Include() : nullptr);
 #endif
 #if defined(GENONLINE)
 
