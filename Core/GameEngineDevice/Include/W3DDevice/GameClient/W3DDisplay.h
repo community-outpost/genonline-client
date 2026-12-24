@@ -133,6 +133,10 @@ public:
 	virtual Bool setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt bitdepth, Bool windowed ) override;
 	virtual Int getDisplayModeCount() override;	///<return number of display modes/resolutions supported by video card.
 	virtual void getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, Int *bitDepth) override;	///<return description of mode
+#if defined(GENONLINE)
+	// GenOnline @feature peterfares 15/12/2026 Reports whether exclusive fullscreen supports the exact resolution without snapping to another display mode.
+	virtual Bool isExclusiveFullscreenModeSupported(Int width, Int height) override;
+#endif
  	virtual void setGamma(Real gamma, Real bright, Real contrast, Bool calibrate) override;
 	virtual void doSmartAssetPurgeAndPreload(const char* usageFileName) override;
 #if defined(RTS_DEBUG)

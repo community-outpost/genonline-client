@@ -593,6 +593,88 @@ void DX8_RENDERER::Set_Gamma(float gamma, float bright, float contrast, bool cal
     DX8Wrapper::Set_Gamma(gamma, bright, contrast, calibrate, uselimit);
 }
 
+void DX8_RENDERER::Set_Present_Letterbox(bool enabled, float aspectW, float aspectH)
+{
+    // GenOnline @feature peterfares 23/12/2026 D3D9Ex letterboxes from the game size versus the window size, so this request is unused.
+    (void)enabled;
+    (void)aspectW;
+    (void)aspectH;
+}
+
+bool DX8_RENDERER::Is_Present_Letterbox_Active()
+{
+#if defined(GENONLINE)
+    int swapW = 0;
+    int swapH = 0;
+    int offsetX = 0;
+    int offsetY = 0;
+    int contentW = 0;
+    int contentH = 0;
+    Get_Present_Viewport(swapW, swapH, offsetX, offsetY, contentW, contentH);
+    return swapW > 0 && swapH > 0 && contentW > 0 && contentH > 0
+        && (offsetX != 0 || offsetY != 0 || contentW != swapW || contentH != swapH);
+#else
+    return false;
+#endif
+}
+
+void DX8_RENDERER::Get_Present_Viewport(int &swapW, int &swapH, int &offsetX, int &offsetY, int &contentW, int &contentH)
+{
+    swapW = 0;
+    swapH = 0;
+    offsetX = 0;
+    offsetY = 0;
+    contentW = 0;
+    contentH = 0;
+#if defined(GENONLINE)
+    // GenOnline @feature peterfares 23/12/2026 Reports the live D3D9Ex swap size and the centered present rect, including before the next Present.
+    if (!GenOnlineD3D8To9IsEnabled())
+    {
+        return;
+    }
+
+    const int gameW = DX8Wrapper::Get_Device_Resolution_Width();
+    const int gameH = DX8Wrapper::Get_Device_Resolution_Height();
+    HWND hwnd = static_cast<HWND>(DX8Wrapper::Get_GenOnline_Hwnd());
+    RECT client = {};
+    int windowW = gameW;
+    int windowH = gameH;
+    if (hwnd != nullptr && ::GetClientRect(hwnd, &client) && client.right > 0 && client.bottom > 0)
+    {
+        windowW = client.right;
+        windowH = client.bottom;
+    }
+    if (windowW <= 0 || windowH <= 0)
+    {
+        return;
+    }
+
+    swapW = windowW;
+    swapH = windowH;
+    contentW = windowW;
+    contentH = windowH;
+
+    if (GenOnlineD3D8To9IsBorderless() && !DX8Wrapper::Is_Windowed() && gameW > 0 && gameH > 0
+        && (gameW != windowW || gameH != windowH))
+    {
+        long left = 0;
+        long top = 0;
+        long right = windowW;
+        long bottom = windowH;
+        GenOnlineD3D8To9ComputeViewportRect(
+            static_cast<unsigned int>(windowW),
+            static_cast<unsigned int>(windowH),
+            static_cast<unsigned int>(gameW),
+            static_cast<unsigned int>(gameH),
+            &left, &top, &right, &bottom);
+        offsetX = static_cast<int>(left);
+        offsetY = static_cast<int>(top);
+        contentW = static_cast<int>(right - left);
+        contentH = static_cast<int>(bottom - top);
+    }
+#endif
+}
+
 void DX8_RENDERER::Begin_Scene()
 {
     DX8Wrapper::Begin_Scene();

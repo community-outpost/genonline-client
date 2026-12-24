@@ -286,6 +286,11 @@ bool DX8Wrapper::Is_GenOnline_Borderless()
 	return GenOnlineD3D8To9IsBorderless();
 }
 
+void *DX8Wrapper::Get_GenOnline_Hwnd()
+{
+	return _Hwnd;
+}
+
 bool DX8Wrapper::Is_GenOnline_Shader_Gamma()
 {
 	return GenOnlineD3D8To9IsEnabled();
@@ -1572,7 +1577,13 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	** - if in windowed mode, the backbuffer must use the current display format.
 	** - the depth buffer must use
 	*/
-	if (IsWindowed) {
+#if defined(GENONLINE)
+	// GenOnline @feature peterfares 14/12/2026 Borderless on D3D9Ex presents in a windowed swapchain, so it uses the desktop color and depth formats instead of requiring a matching exclusive display mode.
+	if (IsWindowed || GenOnlineD3D8To9IsBorderless())
+#else
+	if (IsWindowed)
+#endif
+	{
 
 		D3DDISPLAYMODE desktop_mode;
 		::ZeroMemory(&desktop_mode, sizeof(D3DDISPLAYMODE));
@@ -1833,6 +1844,23 @@ bool DX8Wrapper::Set_Device_Resolution(int width,int height,int bits,int windowe
 {
 	if (D3DDevice != nullptr) {
 
+#if defined(GENONLINE)
+		// GenOnline @feature peterfares 14/12/2026 Exclusive fullscreen requires an adapter display mode, so unsupported sizes fail before resetting the device.
+		const int targetWidth = width != -1 ? width : ResolutionWidth;
+		const int targetHeight = height != -1 ? height : ResolutionHeight;
+		const int targetBits = bits != -1 ? bits : BitDepth;
+		const bool targetWindowed = windowed != -1 ? (windowed != 0) : IsWindowed;
+		if (!targetWindowed && !GenOnlineD3D8To9IsBorderless())
+		{
+			D3DFORMAT colorFormat = D3DFMT_UNKNOWN;
+			D3DFORMAT backFormat = D3DFMT_UNKNOWN;
+			D3DFORMAT zFormat = D3DFMT_UNKNOWN;
+			if (!Find_Color_And_Z_Mode(targetWidth, targetHeight, targetBits, &colorFormat, &backFormat, &zFormat))
+			{
+				return false;
+			}
+		}
+#endif
 		if (width != -1) {
 			_PresentParameters.BackBufferWidth = ResolutionWidth = width;
 		}
@@ -1863,7 +1891,16 @@ bool DX8Wrapper::Set_Device_Resolution(int width,int height,int bits,int windowe
 		const bool reset = Reset_Device();
 		if (reset && resize_window)
 		{
+			RECT before = {};
+			::GetClientRect(_Hwnd, &before);
 			Resize_And_Position_Window();
+			RECT after = {};
+			::GetClientRect(_Hwnd, &after);
+			// GenOnline @feature peterfares 13/12/2026 Exiting exclusive fullscreen into borderless restores the desktop mode after Reset_Device, so rebuild the swapchain if the client size changed.
+			if (!IsWindowed && GenOnlineD3D8To9IsBorderless() && (after.right != before.right || after.bottom != before.bottom))
+			{
+				return Reset_Device();
+			}
 		}
 		return reset;
 #else

@@ -4,6 +4,7 @@
  */
 
 #include "d3d8to9.hpp"
+#include "include/GenOnlineD3D8To9.h"
 #include <assert.h>
 
 static GenOnlineD3D8To9FailureCount CreateResourceFailures;
@@ -117,7 +118,7 @@ ULONG STDMETHODCALLTYPE Direct3DDevice8::AddRef()
 	ULONG LastRefCount = ProxyInterface->AddRef();
 
 	// Shaders and state blocks increase ref counter in d3d9 but not in d3d8
-	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size() + GammaPassRefCount() + (MsaaTarget != nullptr) + (MsaaDepth != nullptr) + (PlainDepth != nullptr);
+	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size() + GammaPassRefCount() + (OffscreenTarget != nullptr) + (OffscreenDepth != nullptr) + (MsaaResolve != nullptr) + (PlainDepth != nullptr);
 	if (ExtraRefs <= LastRefCount)
 	{
 		LastRefCount = LastRefCount - ExtraRefs;
@@ -134,7 +135,7 @@ ULONG STDMETHODCALLTYPE Direct3DDevice8::Release()
 
 	// Shaders and StateBlocks are destroyed alongside the device that created them in D3D8 but not in D3D9
 	// so we need to Release any remaining shaders or state blocks when the device is released to mirror that behaviour
-	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size() + GammaPassRefCount() + (MsaaTarget != nullptr) + (MsaaDepth != nullptr) + (PlainDepth != nullptr);
+	DWORD ExtraRefs = VertexShaderAndDeclarationCount + PixelShaderHandles.size() + StateBlockTokens.size() + GammaPassRefCount() + (OffscreenTarget != nullptr) + (OffscreenDepth != nullptr) + (MsaaResolve != nullptr) + (PlainDepth != nullptr);
 	if (ExtraRefs <= LastRefCount)
 	{
 		LastRefCount = LastRefCount - ExtraRefs;
@@ -255,7 +256,7 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::Reset(D3DPRESENT_PARAMETERS8 *pPresen
 
 	// A plain D3D9 Reset fails while default pool resources are alive, and the back buffer size may change.
 	ReleaseGammaPass();
-	ReleaseMsaaTarget();
+	ReleaseOffscreenTarget();
 
 	const HRESULT deviceState = ProxyInterface->TestCooperativeLevel();
 
@@ -305,7 +306,7 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::Reset(D3DPRESENT_PARAMETERS8 *pPresen
 		// Some games require defaulting to -0.0f to work correctly
 		float DepthBias = -0.0f;
 		ProxyInterface->SetRenderState(D3DRS_DEPTHBIAS, *(DWORD*)&DepthBias);
-		CreateMsaaTarget(*pPresentationParameters, PresentParams);
+		CreateOffscreenTarget(*pPresentationParameters, PresentParams);
 	}
 
 	return hr;
@@ -314,8 +315,9 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::Present(const RECT *pSourceRect, cons
 {
 	UNREFERENCED_PARAMETER(pDirtyRegion);
 
-	ResolveMsaaTarget();
-	ApplyGammaPass();
+	RECT TargetRect = {};
+	const bool HasTargetRect = ResolveOffscreenTarget(TargetRect);
+	ApplyGammaPass(HasTargetRect ? &TargetRect : nullptr);
 
 	const HRESULT hr = ProxyInterface->Present(pSourceRect, pDestRect, hDestWindowOverride, nullptr);
 
@@ -338,10 +340,10 @@ HRESULT STDMETHODCALLTYPE Direct3DDevice8::GetBackBuffer(UINT iBackBuffer, D3DBA
 	IDirect3DSurface9 *SurfaceInterface = nullptr;
 
 	// The engine draws into the multisampled target as its back buffer, as it would with a multisampled D3D8 swap chain.
-	if (MsaaTarget != nullptr && iBackBuffer == 0)
+	if (OffscreenTarget != nullptr && iBackBuffer == 0)
 	{
-		MsaaTarget->AddRef();
-		*ppBackBuffer = ProxyAddressLookupTable->FindAddress<Direct3DSurface8>(MsaaTarget);
+		OffscreenTarget->AddRef();
+		*ppBackBuffer = ProxyAddressLookupTable->FindAddress<Direct3DSurface8>(OffscreenTarget);
 		return D3D_OK;
 	}
 
@@ -2003,14 +2005,11 @@ void Direct3DDevice8::ReleaseShadersAndStateBlocks()
 	}
 
 	ReleaseGammaPass();
-	ReleaseMsaaTarget();
+	ReleaseOffscreenTarget();
 }
 
-void Direct3DDevice8::CreateMsaaTarget(const D3DPRESENT_PARAMETERS8 &Requested, const D3DPRESENT_PARAMETERS &Created)
+void Direct3DDevice8::CreateOffscreenTarget(const D3DPRESENT_PARAMETERS8 &Requested, const D3DPRESENT_PARAMETERS &Created)
 {
-	if (Requested.MultiSampleType == D3DMULTISAMPLE_NONE || Created.MultiSampleType != D3DMULTISAMPLE_NONE)
-		return;
-
 	IDirect3DSurface9 *BackBuffer = nullptr;
 	D3DSURFACE_DESC Desc = {};
 	if (FAILED(ProxyInterface->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &BackBuffer)))
@@ -2018,30 +2017,65 @@ void Direct3DDevice8::CreateMsaaTarget(const D3DPRESENT_PARAMETERS8 &Requested, 
 	BackBuffer->GetDesc(&Desc);
 	BackBuffer->Release();
 
-	HRESULT hr = ProxyInterface->CreateRenderTarget(Desc.Width, Desc.Height, Desc.Format, Requested.MultiSampleType, 0, FALSE, &MsaaTarget, nullptr);
+	const UINT TargetWidth = Requested.BackBufferWidth != 0 ? Requested.BackBufferWidth : Desc.Width;
+	const UINT TargetHeight = Requested.BackBufferHeight != 0 ? Requested.BackBufferHeight : Desc.Height;
+	const bool NeedMsaa = Requested.MultiSampleType != D3DMULTISAMPLE_NONE && Created.MultiSampleType == D3DMULTISAMPLE_NONE;
+	const bool NeedViewport = !Requested.Windowed && GenOnlineD3D8To9IsBorderless() && (TargetWidth != Desc.Width || TargetHeight != Desc.Height);
+
+	if (!NeedMsaa && !NeedViewport)
+		return;
+
+	D3DMULTISAMPLE_TYPE SampleType = NeedMsaa ? Requested.MultiSampleType : D3DMULTISAMPLE_NONE;
+	HRESULT hr = ProxyInterface->CreateRenderTarget(TargetWidth, TargetHeight, Desc.Format, SampleType, 0, FALSE, &OffscreenTarget, nullptr);
+	if (FAILED(hr) && NeedMsaa && NeedViewport)
+	{
+		GenOnlineD3D8To9Log("[RENDER] d3d9ex: multisampled target with %d samples failed hr=0x%08lX %ux%u format=%d, falling back to non-multisampled target",
+			static_cast<int>(SampleType), static_cast<unsigned long>(hr), TargetWidth, TargetHeight, static_cast<int>(Desc.Format));
+		SampleType = D3DMULTISAMPLE_NONE;
+		hr = ProxyInterface->CreateRenderTarget(TargetWidth, TargetHeight, Desc.Format, SampleType, 0, FALSE, &OffscreenTarget, nullptr);
+	}
 	if (SUCCEEDED(hr) && Created.EnableAutoDepthStencil)
-		hr = ProxyInterface->CreateDepthStencilSurface(Desc.Width, Desc.Height, Created.AutoDepthStencilFormat, Requested.MultiSampleType, 0, ZBufferDiscarding, &MsaaDepth, nullptr);
+	{
+		hr = ProxyInterface->CreateDepthStencilSurface(TargetWidth, TargetHeight, Created.AutoDepthStencilFormat, SampleType, 0, ZBufferDiscarding, &OffscreenDepth, nullptr);
+		if (FAILED(hr) && SampleType != D3DMULTISAMPLE_NONE && NeedViewport)
+		{
+			GenOnlineD3D8To9Log("[RENDER] d3d9ex: multisampled depth with %d samples failed hr=0x%08lX %ux%u format=%d, falling back to non-multisampled target",
+				static_cast<int>(SampleType), static_cast<unsigned long>(hr), TargetWidth, TargetHeight, static_cast<int>(Created.AutoDepthStencilFormat));
+			OffscreenTarget->Release();
+			OffscreenTarget = nullptr;
+			SampleType = D3DMULTISAMPLE_NONE;
+			hr = ProxyInterface->CreateRenderTarget(TargetWidth, TargetHeight, Desc.Format, SampleType, 0, FALSE, &OffscreenTarget, nullptr);
+			if (SUCCEEDED(hr))
+				hr = ProxyInterface->CreateDepthStencilSurface(TargetWidth, TargetHeight, Created.AutoDepthStencilFormat, SampleType, 0, ZBufferDiscarding, &OffscreenDepth, nullptr);
+		}
+	}
+	if (SUCCEEDED(hr) && SampleType != D3DMULTISAMPLE_NONE && NeedViewport)
+	{
+		// D3D9 StretchRect cannot both resolve MSAA and blit into a subrectangle of a differently sized back buffer.
+		hr = ProxyInterface->CreateRenderTarget(TargetWidth, TargetHeight, Desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &MsaaResolve, nullptr);
+	}
 	if (FAILED(hr))
 	{
-		GenOnlineD3D8To9Log("[RENDER] d3d9ex: multisampled target with %d samples failed hr=0x%08lX %ux%u format=%d",
-			static_cast<int>(Requested.MultiSampleType), static_cast<unsigned long>(hr), Desc.Width, Desc.Height, static_cast<int>(Desc.Format));
-		ReleaseMsaaTarget();
+		GenOnlineD3D8To9Log("[RENDER] d3d9ex: offscreen target failed hr=0x%08lX samples=%d %ux%u format=%d",
+			static_cast<unsigned long>(hr), static_cast<int>(SampleType), TargetWidth, TargetHeight, static_cast<int>(Desc.Format));
+		ReleaseOffscreenTarget();
 		return;
 	}
 
-	ProxyInterface->SetRenderTarget(0, MsaaTarget);
-	if (MsaaDepth != nullptr)
+	ProxyInterface->SetRenderTarget(0, OffscreenTarget);
+	if (OffscreenDepth != nullptr)
 	{
 		ProxyInterface->GetDepthStencilSurface(&PlainDepth);
-		ProxyInterface->SetDepthStencilSurface(MsaaDepth);
+		ProxyInterface->SetDepthStencilSurface(OffscreenDepth);
 	}
-	GenOnlineD3D8To9Log("[RENDER] d3d9ex: multisampled target with %d samples %ux%u", static_cast<int>(Requested.MultiSampleType), Desc.Width, Desc.Height);
+	GenOnlineD3D8To9Log("[RENDER] d3d9ex: offscreen target %ux%u on %ux%u swapchain (samples=%d)",
+		TargetWidth, TargetHeight, Desc.Width, Desc.Height, static_cast<int>(SampleType));
 }
 
-void Direct3DDevice8::ReleaseMsaaTarget()
+void Direct3DDevice8::ReleaseOffscreenTarget()
 {
 	// The device holds the bound surfaces, so the back buffer takes their place before they are released.
-	if (MsaaTarget != nullptr)
+	if (OffscreenTarget != nullptr)
 	{
 		IDirect3DSurface9 *BackBuffer = nullptr;
 		if (SUCCEEDED(ProxyInterface->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &BackBuffer)))
@@ -2049,14 +2083,20 @@ void Direct3DDevice8::ReleaseMsaaTarget()
 			ProxyInterface->SetRenderTarget(0, BackBuffer);
 			BackBuffer->Release();
 		}
-		MsaaTarget->Release();
-		MsaaTarget = nullptr;
+		OffscreenTarget->Release();
+		OffscreenTarget = nullptr;
 	}
-	if (MsaaDepth != nullptr)
+	if (OffscreenDepth != nullptr)
 	{
-		ProxyInterface->SetDepthStencilSurface(PlainDepth);
-		MsaaDepth->Release();
-		MsaaDepth = nullptr;
+		if (PlainDepth != nullptr)
+			ProxyInterface->SetDepthStencilSurface(PlainDepth);
+		OffscreenDepth->Release();
+		OffscreenDepth = nullptr;
+	}
+	if (MsaaResolve != nullptr)
+	{
+		MsaaResolve->Release();
+		MsaaResolve = nullptr;
 	}
 	if (PlainDepth != nullptr)
 	{
@@ -2065,16 +2105,83 @@ void Direct3DDevice8::ReleaseMsaaTarget()
 	}
 }
 
-void Direct3DDevice8::ResolveMsaaTarget()
+bool Direct3DDevice8::ResolveOffscreenTarget(RECT &OutTargetRect)
 {
-	if (MsaaTarget == nullptr)
-		return;
+	OutTargetRect = {};
+	if (OffscreenTarget == nullptr)
+		return false;
 
 	IDirect3DSurface9 *BackBuffer = nullptr;
 	if (FAILED(ProxyInterface->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &BackBuffer)))
-		return;
-	const HRESULT hr = ProxyInterface->StretchRect(MsaaTarget, nullptr, BackBuffer, nullptr, D3DTEXF_NONE);
+		return false;
+
+	D3DSURFACE_DESC TargetDesc = {};
+	D3DSURFACE_DESC BackDesc = {};
+	OffscreenTarget->GetDesc(&TargetDesc);
+	BackBuffer->GetDesc(&BackDesc);
+
+	if (TargetDesc.Width == BackDesc.Width && TargetDesc.Height == BackDesc.Height)
+	{
+		const HRESULT hr = ProxyInterface->StretchRect(OffscreenTarget, nullptr, BackBuffer, nullptr, D3DTEXF_NONE);
+		BackBuffer->Release();
+		if (FAILED(hr))
+			GenOnlineD3D8To9LogFailure(CopyFailures, "[RENDER] d3d9ex: multisample resolve failed hr=0x%08lX", static_cast<unsigned long>(hr));
+		return false;
+	}
+
+	IDirect3DSurface9 *Source = OffscreenTarget;
+	if (MsaaResolve != nullptr)
+	{
+		const HRESULT resolveHr = ProxyInterface->StretchRect(OffscreenTarget, nullptr, MsaaResolve, nullptr, D3DTEXF_NONE);
+		if (FAILED(resolveHr))
+		{
+			GenOnlineD3D8To9LogFailure(CopyFailures, "[RENDER] d3d9ex: multisample resolve failed hr=0x%08lX", static_cast<unsigned long>(resolveHr));
+			BackBuffer->Release();
+			return false;
+		}
+		Source = MsaaResolve;
+	}
+
+	long Left = 0, Top = 0, Right = static_cast<long>(BackDesc.Width), Bottom = static_cast<long>(BackDesc.Height);
+	GenOnlineD3D8To9ComputeViewportRect(BackDesc.Width, BackDesc.Height, TargetDesc.Width, TargetDesc.Height, &Left, &Top, &Right, &Bottom);
+	const RECT DestRect = { Left, Top, Right, Bottom };
+
+	// Fill only the pillarbox or letterbox strips outside DestRect so the bars stay pure black.
+	const D3DCOLOR Black = D3DCOLOR_XRGB(0, 0, 0);
+	if (DestRect.left > 0)
+	{
+		const RECT Bar = { 0, 0, DestRect.left, static_cast<LONG>(BackDesc.Height) };
+		ProxyInterface->ColorFill(BackBuffer, &Bar, Black);
+	}
+	if (DestRect.right < static_cast<LONG>(BackDesc.Width))
+	{
+		const RECT Bar = { DestRect.right, 0, static_cast<LONG>(BackDesc.Width), static_cast<LONG>(BackDesc.Height) };
+		ProxyInterface->ColorFill(BackBuffer, &Bar, Black);
+	}
+	if (DestRect.top > 0)
+	{
+		const RECT Bar = { 0, 0, static_cast<LONG>(BackDesc.Width), DestRect.top };
+		ProxyInterface->ColorFill(BackBuffer, &Bar, Black);
+	}
+	if (DestRect.bottom < static_cast<LONG>(BackDesc.Height))
+	{
+		const RECT Bar = { 0, DestRect.bottom, static_cast<LONG>(BackDesc.Width), static_cast<LONG>(BackDesc.Height) };
+		ProxyInterface->ColorFill(BackBuffer, &Bar, Black);
+	}
+
+	const D3DTEXTUREFILTERTYPE Filter =
+		(static_cast<UINT>(DestRect.right - DestRect.left) == TargetDesc.Width && static_cast<UINT>(DestRect.bottom - DestRect.top) == TargetDesc.Height)
+		? D3DTEXF_NONE
+		: D3DTEXF_LINEAR;
+	const HRESULT hr = ProxyInterface->StretchRect(Source, nullptr, BackBuffer, &DestRect, Filter);
 	BackBuffer->Release();
 	if (FAILED(hr))
-		GenOnlineD3D8To9LogFailure(CopyFailures, "[RENDER] d3d9ex: multisample resolve failed hr=0x%08lX", static_cast<unsigned long>(hr));
+	{
+		GenOnlineD3D8To9LogFailure(CopyFailures, "[RENDER] d3d9ex: viewport blit failed hr=0x%08lX %ux%u -> %ldx%ld",
+			static_cast<unsigned long>(hr), TargetDesc.Width, TargetDesc.Height, DestRect.right - DestRect.left, DestRect.bottom - DestRect.top);
+		return false;
+	}
+
+	OutTargetRect = DestRect;
+	return true;
 }
