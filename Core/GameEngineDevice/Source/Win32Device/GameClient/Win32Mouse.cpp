@@ -40,7 +40,7 @@
 #if defined(GENONLINE)
 #include <algorithm>
 #include "GameClient/Display.h"
-#include "GameNetwork/GenOnline/GenOnlineClientOptions.h"
+#include "WW3D2/Renderer.h"
 #endif
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
@@ -48,6 +48,46 @@
 
 // EXTERN /////////////////////////////////////////////////////////////////////////////////////////
 extern Win32Mouse *TheWin32Mouse;
+
+#if defined(GENONLINE)
+// GenOnline @feature peterfares 23/12/2026 Reads the live present rect from the backend for pointer mapping and cursor clipping.
+static bool GetPresentContentRect(Int windowWidth, Int windowHeight, Int *left, Int *top, Int *right, Int *bottom)
+{
+	Int swapW = 0;
+	Int swapH = 0;
+	Int offsetX = 0;
+	Int offsetY = 0;
+	Int contentW = 0;
+	Int contentH = 0;
+	Renderer::Get_Present_Viewport(swapW, swapH, offsetX, offsetY, contentW, contentH);
+	if (swapW <= 0 || swapH <= 0 || contentW <= 0 || contentH <= 0)
+	{
+		return false;
+	}
+
+	*left = static_cast<Int>((static_cast<long long>(offsetX) * windowWidth) / swapW);
+	*top = static_cast<Int>((static_cast<long long>(offsetY) * windowHeight) / swapH);
+	*right = *left + static_cast<Int>((static_cast<long long>(contentW) * windowWidth) / swapW);
+	*bottom = *top + static_cast<Int>((static_cast<long long>(contentH) * windowHeight) / swapH);
+	if (*left < 0)
+	{
+		*left = 0;
+	}
+	if (*top < 0)
+	{
+		*top = 0;
+	}
+	if (*right > windowWidth)
+	{
+		*right = windowWidth;
+	}
+	if (*bottom > windowHeight)
+	{
+		*bottom = windowHeight;
+	}
+	return *right > *left && *bottom > *top;
+}
+#endif
 
 HCURSOR cursorResources[Mouse::NUM_MOUSE_CURSORS][MAX_2D_CURSOR_DIRECTIONS];
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -370,15 +410,21 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 		const Int gameH = static_cast<Int>(TheDisplay->getHeight());
 		if (gameW > 0 && gameH > 0)
 		{
-			const GenOnlineClientOptions::LetterboxViewport vp = GenOnlineClientOptions::ComputeLetterboxViewport(client.right, client.bottom, gameW, gameH);
-			const Int vpW = vp.right - vp.left;
-			const Int vpH = vp.bottom - vp.top;
-			if (vpW > 0 && vpH > 0)
+			Int vpLeft = 0;
+			Int vpTop = 0;
+			Int vpRight = client.right;
+			Int vpBottom = client.bottom;
+			if (GetPresentContentRect(client.right, client.bottom, &vpLeft, &vpTop, &vpRight, &vpBottom))
 			{
-				const Int relX = std::clamp<Int>(result->pos.x - vp.left, 0, vpW - 1);
-				const Int relY = std::clamp<Int>(result->pos.y - vp.top, 0, vpH - 1);
-				result->pos.x = static_cast<Int>(static_cast<long long>(relX) * gameW / vpW);
-				result->pos.y = static_cast<Int>(static_cast<long long>(relY) * gameH / vpH);
+				const Int vpW = vpRight - vpLeft;
+				const Int vpH = vpBottom - vpTop;
+				if (vpW > 0 && vpH > 0)
+				{
+					const Int relX = std::clamp<Int>(result->pos.x - vpLeft, 0, vpW - 1);
+					const Int relY = std::clamp<Int>(result->pos.y - vpTop, 0, vpH - 1);
+					result->pos.x = static_cast<Int>(static_cast<long long>(relX) * gameW / vpW);
+					result->pos.y = static_cast<Int>(static_cast<long long>(relY) * gameH / vpH);
+				}
 			}
 		}
 	}
@@ -608,14 +654,19 @@ void Win32Mouse::capture()
 
 #if defined(GENONLINE)
 	// GenOnline @feature peterfares 13/12/2026 Clip the cursor to the active pillarboxed or letterboxed viewport so edge scrolling hits the game edges instead of black bars.
-	if (TheDisplay && rect.right > 0 && rect.bottom > 0 && TheDisplay->getWidth() > 0 && TheDisplay->getHeight() > 0)
+	if (rect.right > 0 && rect.bottom > 0)
 	{
-		const GenOnlineClientOptions::LetterboxViewport vp = GenOnlineClientOptions::ComputeLetterboxViewport(
-			rect.right, rect.bottom, static_cast<int>(TheDisplay->getWidth()), static_cast<int>(TheDisplay->getHeight()));
-		rect.left = vp.left;
-		rect.top = vp.top;
-		rect.right = vp.right;
-		rect.bottom = vp.bottom;
+		Int vpLeft = 0;
+		Int vpTop = 0;
+		Int vpRight = rect.right;
+		Int vpBottom = rect.bottom;
+		if (GetPresentContentRect(rect.right, rect.bottom, &vpLeft, &vpTop, &vpRight, &vpBottom))
+		{
+			rect.left = vpLeft;
+			rect.top = vpTop;
+			rect.right = vpRight;
+			rect.bottom = vpBottom;
+		}
 	}
 #endif
 

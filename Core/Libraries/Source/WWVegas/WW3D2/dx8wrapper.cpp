@@ -286,6 +286,11 @@ bool DX8Wrapper::Is_GenOnline_Borderless()
 	return GenOnlineD3D8To9IsBorderless();
 }
 
+void *DX8Wrapper::Get_GenOnline_Hwnd()
+{
+	return _Hwnd;
+}
+
 bool DX8Wrapper::Is_GenOnline_Shader_Gamma()
 {
 	return GenOnlineD3D8To9IsEnabled();
