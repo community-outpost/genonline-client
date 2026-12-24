@@ -1678,7 +1678,12 @@ void CountUpTransition::draw()
 void CountUpTransition::skip()
 {
 	if (!m_isFinished)
+	{
 		update(COUNTUPTRANSITION_END);
+		// GenOnline @bugfix arcticdolphin 24/12/2026 The last frame writes the value only when it is also the length of this count.
+		if (m_win)
+			GadgetStaticTextSetText(m_win, m_fullText);
+	}
 }
 
 //-----------------------------------------------------------------------------
