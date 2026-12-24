@@ -150,12 +150,19 @@ LONG CALLBACK recordThrow(EXCEPTION_POINTERS *pointers)
 	site.count = 0;
 	__try
 	{
-		walkFrames(pointers->ContextRecord, site);
 		copyTypeName(record, site.typeName);
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER)
 	{
 		site.typeName[0] = '\0';
+	}
+	// The walk has its own guard, so a walk that faults keeps the type name.
+	__try
+	{
+		walkFrames(pointers->ContextRecord, site);
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
 	}
 	return EXCEPTION_CONTINUE_SEARCH;
 }
