@@ -52,10 +52,7 @@
 #include "WWLib/cpudetect.h"
 #include "dx8caps.h"
 #include "RenderTypes.h"
-#if defined(GGC_RENDER_BACKEND_BGFX)
-#include "FixedFunctionState.h"
-#include "Renderer.h"
-#endif
+#include "RenderBackendFriends.h"
 
 #include "texture.h"
 #include "dx8vertexbuffer.h"
@@ -162,7 +159,11 @@ inline DWORD F2DW(FLOAT f) { return std::bit_cast<DWORD>(f); }
 #define DX8_THREAD_ASSERT() ;
 #endif
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3D8) && !defined(GGC_HAS_BGFX)
+#error "A build without the bgfx backend needs GGC_HAS_D3D8."
+#endif
+
+#if !defined(GGC_HAS_D3D8)
 #undef DX8CALL_HRES
 #undef DX8CALL
 #undef DX8CALL_D3D
@@ -171,6 +172,17 @@ inline DWORD F2DW(FLOAT f) { return std::bit_cast<DWORD>(f); }
 #define DX8CALL(x) (void)sizeof(DX8Wrapper::_Get_D3D_Device8()->x); DX8Wrapper::Increment_DX8_CallCount();
 #define DX8CALL_D3D(x) (void)sizeof(DX8Wrapper::_Get_D3D8()->x); DX8Wrapper::Increment_DX8_CallCount();
 #define DX8_THREAD_ASSERT() ;
+#elif defined(GGC_RENDER_MULTI_BACKEND)
+// GenOnline @tweak bobtista 22/12/2026 A build with D3D8 and bgfx has no D3D8 device while bgfx runs, so a D3D8 call does nothing then as in the bgfx build.
+#undef DX8CALL_HRES
+#undef DX8CALL
+#ifdef WWDEBUG
+#define DX8CALL_HRES(x,res) if (DX8Wrapper::_Get_D3D_Device8() != nullptr) { DX8_Assert(); res = DX8Wrapper::_Get_D3D_Device8()->x; DX8_ErrorCode(res); } else { res = D3DERR_NOTAVAILABLE; } DX8Wrapper::Increment_DX8_CallCount();
+#define DX8CALL(x) if (DX8Wrapper::_Get_D3D_Device8() != nullptr) { DX8_Assert(); DX8_ErrorCode(DX8Wrapper::_Get_D3D_Device8()->x); } DX8Wrapper::Increment_DX8_CallCount();
+#else
+#define DX8CALL_HRES(x,res) if (DX8Wrapper::_Get_D3D_Device8() != nullptr) { res = DX8Wrapper::_Get_D3D_Device8()->x; } else { res = D3DERR_NOTAVAILABLE; } DX8Wrapper::Increment_DX8_CallCount();
+#define DX8CALL(x) if (DX8Wrapper::_Get_D3D_Device8() != nullptr) { DX8Wrapper::_Get_D3D_Device8()->x; } DX8Wrapper::Increment_DX8_CallCount();
+#endif
 #endif
 
 
@@ -227,7 +239,6 @@ struct RenderStateStruct
 	VertexBufferClass* vertex_buffers[MAX_VERTEX_STREAMS];
 	IndexBufferClass* index_buffer;
 	unsigned short index_base_offset;
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	unsigned int sorted_draw_flags;
 	int sorted_array_page;
 	int sorted_array_layer;
@@ -236,7 +247,6 @@ struct RenderStateStruct
 	unsigned int resolved_state_lo;
 	unsigned int resolved_state_hi;
 	bool resolved_state_valid;
-#endif
 
 	RenderStateStruct();
 	~RenderStateStruct();
@@ -585,14 +595,6 @@ public:
 
 	static IDirect3DDevice8* _Get_D3D_Device8() { return D3DDevice; }
 	static IDirect3D8* _Get_D3D8() { return D3DInterface; }
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	static RenderStateStruct& _Bgfx_Render_State() { return render_state; }
-	static unsigned& _Bgfx_Render_State_Changed() { return render_state_changed; }
-	static unsigned* _Bgfx_Render_State_Values() { return RenderStates; }
-	static unsigned (*_Bgfx_Texture_Stage_State_Values())[32] { return TextureStageStates; }
-	static D3DMATRIX* _Bgfx_Transforms() { return DX8Transforms; }
-	static IDirect3DBaseTexture8** _Bgfx_Raw_Textures() { return Textures; }
-#endif
 	/// Returns the display format - added by TR for video playback - not part of W3D
 	static WW3DFormat	getBackBufferFormat();
 #if defined(GENONLINE)
@@ -790,6 +792,7 @@ protected:
 	friend void DX8_Assert();
 	friend class WW3D;
 	friend class Renderer;
+	GGC_RENDER_BACKEND_FRIENDS
 	friend class DX8IndexBufferClass;
 	friend class DX8VertexBufferClass;
 };
@@ -803,11 +806,7 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader(DWORD vertex_shader)
 #endif
 
 	Vertex_Shader=vertex_shader;
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	Renderer::Set_Vertex_Shader(Vertex_Shader);
-#else
 	DX8CALL(SetVertexShader(Vertex_Shader));
-#endif
 }
 
 WWINLINE void DX8Wrapper::Set_Pixel_Shader(DWORD pixel_shader)
@@ -816,11 +815,7 @@ WWINLINE void DX8Wrapper::Set_Pixel_Shader(DWORD pixel_shader)
 	if (Pixel_Shader==pixel_shader) return;
 
 	Pixel_Shader=pixel_shader;
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	Renderer::Set_Pixel_Shader(Pixel_Shader);
-#else
 	DX8CALL(SetPixelShader(Pixel_Shader));
-#endif
 }
 
 WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, int count)
@@ -831,11 +826,7 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, 
 	if (memcmp(data, &Vertex_Shader_Constants[reg],memsize)==0) return;
 
 	memcpy(&Vertex_Shader_Constants[reg],data,memsize);
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	Renderer::Set_Vertex_Shader_Constant(reg,data,count);
-#else
 	DX8CALL(SetVertexShaderConstant(reg,data,count));
-#endif
 }
 
 WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, int count)
@@ -846,11 +837,7 @@ WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, i
 	if (memcmp(data, &Pixel_Shader_Constants[reg],memsize)==0) return;
 
 	memcpy(&Pixel_Shader_Constants[reg],data,memsize);
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	Renderer::Set_Pixel_Shader_Constant(reg,data,count);
-#else
 	DX8CALL(SetPixelShaderConstant(reg,data,count));
-#endif
 }
 // shader system updates KJM ^
 
@@ -868,21 +855,13 @@ WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, co
 			m.m[1][0],m.m[1][1],m.m[1][2],m.m[1][3],
 			m.m[2][0],m.m[2][1],m.m[2][2],m.m[2][3]));
 		DX8_RECORD_MATRIX_CHANGE();
-#if defined(GGC_RENDER_BACKEND_BGFX)
-		Bgfx_Set_Legacy_Transform((unsigned)transform,m);
-#else
 		DX8CALL(SetTransform(transform,&m));
-#endif
 	}
 }
 
 WWINLINE void DX8Wrapper::_Get_DX8_Transform(D3DTRANSFORMSTATETYPE transform, D3DMATRIX& m)
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	FixedFunctionState::Cached_Transform((unsigned)transform,m);
-#else
 	DX8CALL(GetTransform(transform,&m));
-#endif
 }
 
 // ----------------------------------------------------------------------------
@@ -976,12 +955,8 @@ WWINLINE void DX8Wrapper::Set_DX8_Render_State(D3DRENDERSTATETYPE state, unsigne
 	}
 #endif
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	Bgfx_Set_Legacy_Render_State((unsigned)state,value);
-#else
 	RenderStates[state]=value;
 	DX8CALL(SetRenderState( state, value ));
-#endif
 	DX8_RECORD_RENDER_STATE_CHANGE();
 }
 
@@ -1011,12 +986,8 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture_Stage_State(unsigned stage, D3DTEXTURE
 	}
 #endif
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	Bgfx_Set_Legacy_Texture_Stage_State(stage,(unsigned)state,value);
-#else
 	TextureStageStates[stage][(unsigned int)state]=value;
 	DX8CALL(SetTextureStageState( stage, state, value ));
-#endif
 	DX8_RECORD_TEXTURE_STAGE_STATE_CHANGE();
 }
 
@@ -1027,9 +998,6 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, IDirect3DBaseTextu
   		return;
   	}
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	FixedFunctionState::Set_Raw_Texture(stage,texture);
-#else
 	if (Textures[stage]==texture) return;
 
 	SNAPSHOT_SAY(("DX8 - SetTexture(%x) ",texture));
@@ -1039,7 +1007,6 @@ WWINLINE void DX8Wrapper::Set_DX8_Texture(unsigned int stage, IDirect3DBaseTextu
 	if (Textures[stage]) Textures[stage]->AddRef();
 	DX8CALL(SetTexture(stage, texture));
 	DX8_RECORD_TEXTURE_CHANGE();
-#endif
 }
 
 WWINLINE void DX8Wrapper::_Copy_DX8_Rects(
@@ -1480,7 +1447,6 @@ WWINLINE RenderStateStruct::RenderStateStruct()
 	unsigned i;
 	for (i=0;i<MAX_VERTEX_STREAMS;++i) vertex_buffers[i]=0;
 	for (i=0;i<MAX_TEXTURE_STAGES;++i) Textures[i]=0;
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	sorted_draw_flags=0;
 	sorted_array_page=-1;
 	sorted_array_layer=-1;
@@ -1489,7 +1455,6 @@ WWINLINE RenderStateStruct::RenderStateStruct()
 	resolved_state_lo=0;
 	resolved_state_hi=0;
 	resolved_state_valid=false;
-#endif
 }
 
 WWINLINE RenderStateStruct::~RenderStateStruct()
@@ -1550,7 +1515,6 @@ WWINLINE RenderStateStruct& RenderStateStruct::operator= (const RenderStateStruc
 	vba_count=src.vba_count;
 	iba_offset=src.iba_offset;
 	index_base_offset=src.index_base_offset;
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	sorted_draw_flags=src.sorted_draw_flags;
 	sorted_array_page=src.sorted_array_page;
 	sorted_array_layer=src.sorted_array_layer;
@@ -1559,7 +1523,6 @@ WWINLINE RenderStateStruct& RenderStateStruct::operator= (const RenderStateStruc
 	resolved_state_lo=src.resolved_state_lo;
 	resolved_state_hi=src.resolved_state_hi;
 	resolved_state_valid=src.resolved_state_valid;
-#endif
 
 	return *this;
 }

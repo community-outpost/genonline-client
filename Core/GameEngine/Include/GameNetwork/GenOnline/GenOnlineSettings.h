@@ -8,6 +8,7 @@
 #include "GameNetwork/GenOnline/GenOnlineClientOptions.h"
 #include "GameNetwork/GenOnline/GenOnlinePluginRoles.h"
 #include "GameNetwork/GenOnline/GenOnlineLobbyFilter.h"
+#include "GameNetwork/GenOnline/GenOnlineRenderBackend.h"
 
 class GenOnlineSettings
 {
@@ -90,8 +91,17 @@ public:
 	}
 
 	bool Graphics_LimitFramerate() const { return m_Render_LimitFramerate; }
-	// render.backend is "d3d9ex" for the linked D3D9Ex translation layer or "d3d8" for the system d3d8.dll, read once at startup.
-	bool Render_UseD3D9Ex() const { return m_Render_Backend != "d3d8"; }
+	// render.backend as stored, read once at startup. An exe without the stored backend runs Render_RunningBackend and keeps the stored value.
+	GenOnlineRenderBackend Render_Backend() const { return m_Render_Backend; }
+	// The display sets the session backend when it picks one, and it differs from the stored value after a startup fallback.
+	GenOnlineRenderBackend Render_RunningBackend() const { return m_Render_HasSessionBackend ? m_Render_SessionBackend : GenOnlineRenderBackends::Running(m_Render_Backend); }
+	void Render_SetSessionBackend(GenOnlineRenderBackend backend) { m_Render_SessionBackend = backend; m_Render_HasSessionBackend = true; }
+	void Render_SetBackend(GenOnlineRenderBackend backend) { m_Render_Backend = backend; }
+	static bool Render_Backend_Available(GenOnlineRenderBackend backend) { return GenOnlineRenderBackends::Available(backend); }
+	// launcher.relaunch comes only from a settings overlay and is never saved.
+	bool Launcher_Relaunch() const { return m_Launcher_Relaunch; }
+	// True when the D3D8 engine runs the linked D3D9Ex translation layer, and false for the system d3d8.dll and for bgfx.
+	bool Render_UseD3D9Ex() const { return Render_RunningBackend() == GenOnlineRenderBackend::D3D9Ex; }
 	// render.fullscreen_mode is "borderless" for a borderless window over the monitor or "exclusive", and only the D3D9Ex backend has borderless.
 	bool Render_UseBorderless() const { return m_Render_FullscreenMode != "exclusive"; }
 	void Render_SetBorderless(bool borderless) { m_Render_FullscreenMode = borderless ? "borderless" : "exclusive"; }
@@ -173,6 +183,8 @@ public:
 			Save();
 		}
 	}
+	// Whether staff read a translated chat line in English with the original in its tooltip, off by default.
+	bool Chat_ReplaceWithTranslation() const { return m_Chat_ReplaceWithTranslation; }
 	void Chat_SetShowClanTags(bool show)
 	{
 		if (show != m_Chat_ShowClanTags)
@@ -245,12 +257,16 @@ private:
 	bool m_Render_Sharpen = false;
 	bool m_Render_VSync = GenOnlineClientOptions::VSyncDefault;
 	int m_Render_FramerateLimit_FPSVal = 60;
-	std::string m_Render_Backend = "d3d9ex";
+	GenOnlineRenderBackend m_Render_Backend = GenOnlineRenderBackends::Default;
+	GenOnlineRenderBackend m_Render_SessionBackend = GenOnlineRenderBackends::Default;
+	bool m_Render_HasSessionBackend = false;
+	bool m_Launcher_Relaunch = false;
 	std::string m_Render_FullscreenMode = "borderless";
 	std::string m_Render_BorderlessAspect = GenOnlineClientOptions::BorderlessAspectDefault;
 	int m_Chat_LifeSeconds = 30;
 	GenOnlineChatFilterList::Level m_Chat_FilterLevel = GenOnlineChatFilterList::Level::Standard;
 	bool m_Chat_ShowStaffBadges = true;
+	bool m_Chat_ReplaceWithTranslation = false;
 	bool m_Chat_ShowClanTags = true;
 
 	bool m_Social_Notification_FriendComesOnline_Menus = true;

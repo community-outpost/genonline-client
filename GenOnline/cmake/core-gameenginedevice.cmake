@@ -37,6 +37,12 @@ macro(genonline_core_gameenginedevice_targets)
             Include/VideoDevice/FFmpeg/FFmpegAudioMetadata.h
             Source/VideoDevice/FFmpeg/FFmpegAudioMetadata.cpp
         )
+    elseif(RTS_BUILD_OPTION_MODERN_MEDIA AND EMSCRIPTEN)
+        target_sources(corei_gameenginedevice_private INTERFACE
+            Include/VideoDevice/FFmpeg/FFmpegAudioFile.h
+            Include/VideoDevice/FFmpeg/FFmpegAudioMetadata.h
+            Source/VideoDevice/FFmpeg/FFmpegAudioWeb.cpp
+        )
     endif()
 
     if(RTS_BUILD_OPTION_MODERN_MEDIA)
@@ -49,6 +55,12 @@ macro(genonline_core_gameenginedevice_targets)
             Source/OpenALAudioDevice/OpenALDevice.cpp
             Source/OpenALAudioDevice/OpenALPcmStream.cpp
         )
+        if(EMSCRIPTEN)
+            target_sources(corei_gameenginedevice_private INTERFACE
+                Include/OpenALAudioDevice/OpenALWebOutput.h
+                Source/OpenALAudioDevice/OpenALWebOutput.cpp
+            )
+        endif()
         target_link_libraries(corei_gameenginedevice_private INTERFACE OpenAL::OpenAL)
         target_sources(corei_gameenginedevice_private INTERFACE
             Include/OpenALAudioDevice/MediaBackend.h

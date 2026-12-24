@@ -50,7 +50,8 @@
 #include <random>
 #include <algorithm>
 
-#if defined(_WIN32) && !defined(GGC_RENDER_BACKEND_BGFX)
+// bgfx exports the same GPU selection symbols with the same values.
+#if defined(_WIN32) && defined(GGC_HAS_D3D8) && !defined(GGC_HAS_BGFX)
 extern "C"
 {
 	__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
@@ -1651,19 +1652,8 @@ void GenOnlineServicesManager::StartScreenshotWorker(bool bResizeForTransmit, st
 	}
 }
 
-void GenOnlineServicesManager::CaptureScreenshot(bool bResizeForTransmit, std::function<void(std::vector<unsigned char>)> cbOnDataAvailable)
+void GenOnlineServicesManager::CaptureScreenshotPixels(bool bResizeForTransmit, std::function<void(std::vector<unsigned char>)> cbOnDataAvailable)
 {
-	CHECK_MAIN_THREAD;
-
-	bool bSucceeded = false;
-
-	// no callback, nothing to do, early out
-	if (cbOnDataAvailable == nullptr)
-	{
-		return;
-	}
-
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	// GenOnline @bugfix bobtista 13/12/2026 bgfx reads the back buffer back a frame or two later, and the pixels go to the same worker as the D3D capture.
 	struct PendingCapture
 	{
@@ -1700,8 +1690,26 @@ void GenOnlineServicesManager::CaptureScreenshot(bool bResizeForTransmit, std::f
 	delete pPending;
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Screenshot] The bgfx renderer refused the capture, so the probe reports a failed capture");
 	StartScreenshotWorker(bResizeForTransmit, cbOnDataAvailable, 0, 0, 0, GenOnlineMatchUploads::SurfacePixelFormat::BGRX8888, std::vector<uint8_t>());
-	return;
-#else
+}
+
+void GenOnlineServicesManager::CaptureScreenshot(bool bResizeForTransmit, std::function<void(std::vector<unsigned char>)> cbOnDataAvailable)
+{
+	CHECK_MAIN_THREAD;
+
+	bool bSucceeded = false;
+
+	// no callback, nothing to do, early out
+	if (cbOnDataAvailable == nullptr)
+	{
+		return;
+	}
+
+	if (Renderer::Supports_Screen_Shot_Pixels())
+	{
+		CaptureScreenshotPixels(bResizeForTransmit, cbOnDataAvailable);
+		return;
+	}
+
 	IDirect3DDevice8* device = DX8Wrapper::_Get_D3D_Device8();
 	IDirect3DSurface8* backBuffer = nullptr;
 	IDirect3DSurface8* copy = nullptr;
@@ -1766,7 +1774,6 @@ void GenOnlineServicesManager::CaptureScreenshot(bool bResizeForTransmit, std::f
 	{
 		backBuffer->Release();
 	}
-#endif
 
 	// callback if failed
 	if (!bSucceeded)
@@ -1827,6 +1834,9 @@ void GenOnlineServicesManager::OnLogin(ELoginResult loginResult, const char* szW
                 if (GenOnlineServicesManager::GetInstance() != nullptr)
                 {
                     GenOnlineServicesManager::GetInstance()->ResumePendingUploads();
+                    // The service settings load at sign-in, so their switches, feedback among them, hold before the first lobby
+                    // refreshes them.
+                    GenOnlineServicesManager::GetInstance()->GetAndParseServiceConfig([]() {});
                 }
 
                 // and invoke callback
@@ -2286,7 +2296,9 @@ void GenOnlineServicesManager::UpdateSentryUser()
 	}
 	std::string strUserID = std::format("{}", userID);
 
+#if !defined(__EMSCRIPTEN__)
 	sentry_set_tag("user_id", strUserID.c_str());
+#endif
 }
 
 void GenOnlineServicesManager::ShutdownSentry()
@@ -2298,7 +2310,9 @@ void GenOnlineServicesManager::ShutdownSentry()
 		return;
 	}
 	s_bSentryActive = FALSE;
+#if !defined(__EMSCRIPTEN__)
 	sentry_close();
+#endif
 }
 
 Bool GenOnlineServicesManager::IsSentryActive()
@@ -2344,8 +2358,10 @@ void GenOnlineServicesManager::ReportReleaseCrashToSentry(const char* reason)
 		return;
 	}
 	// the crash daemon sends the scope as it stands when the filter runs, so the reason goes in first
+#if !defined(__EMSCRIPTEN__)
 	sentry_set_tag("crash_kind", "release_crash");
 	sentry_set_extra("release_crash_reason", sentry_value_new_string(reason != nullptr ? reason : ""));
+#endif
 	RaiseReleaseCrashForSentry(sentryCrashFilter);
 }
 
@@ -2376,25 +2392,56 @@ std::string GenOnlineServicesManager::GetSentryStatus()
 #endif
 }
 
+void GenOnlineServicesManager::TagRenderBackend()
+{
+	GenOnlineRenderBackend running = Settings.Render_RunningBackend();
+	const bool bgfxFallback = Settings.Render_Backend() == GenOnlineRenderBackend::Bgfx && Settings.Render_Backend_Available(GenOnlineRenderBackend::Bgfx) && running != GenOnlineRenderBackend::Bgfx;
+	const bool d3d8Fallback = running == GenOnlineRenderBackend::D3D9Ex && Renderer::Is_Present_D3D8_Fallback();
+	if (d3d8Fallback)
+	{
+		running = GenOnlineRenderBackend::D3D8;
+	}
+	const char* fallback = "none";
+	if (bgfxFallback)
+	{
+		fallback = d3d8Fallback ? "bgfx_d3d9ex_d3d8" : "bgfx_d3d9ex";
+	}
+	else if (d3d8Fallback)
+	{
+		fallback = "d3d9ex_d3d8";
+	}
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] Render backend: %s, fallback: %s", GenOnlineRenderBackends::Name(running), fallback);
+
+	if (!IsSentryActive())
+	{
+		return;
+	}
+#if !defined(__EMSCRIPTEN__)
+	sentry_set_tag("render_backend", GenOnlineRenderBackends::Name(running));
+	sentry_set_tag("render_fallback", fallback);
+#endif
+}
+
 void GenOnlineServicesManager::LogDisplayAdapter()
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	// TODO: Log the bgfx renderer, vendor and device ids from bgfx::getCaps.
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU: bgfx renderer");
-#else
-	const D3DADAPTER_IDENTIFIER8& adapter = DX8Wrapper::Get_Current_Adapter_Identifier();
-	if (adapter.Description[0] == '\0')
+	RenderAdapterIdentifier adapter;
+	if (!Renderer::Get_Adapter_Identifier(adapter))
+	{
+		// TODO: Log the bgfx renderer, vendor and device ids from bgfx::getCaps.
+		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU: bgfx renderer");
+		return;
+	}
+	if (adapter.description[0] == '\0')
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU: no D3D8 adapter (headless or no device)");
 		return;
 	}
 
-	const DWORD driverHigh = static_cast<DWORD>(adapter.DriverVersion.HighPart);
-	const DWORD driverLow = adapter.DriverVersion.LowPart;
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU: %.512s (vendor 0x%04lX, device 0x%04lX)", adapter.Description, static_cast<unsigned long>(adapter.VendorId), static_cast<unsigned long>(adapter.DeviceId));
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU driver: %.512s version %u.%u.%u.%u", adapter.Driver,
+	const DWORD driverHigh = static_cast<DWORD>(adapter.driver_version >> 32);
+	const DWORD driverLow = static_cast<DWORD>(adapter.driver_version);
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU: %.512s (vendor 0x%04lX, device 0x%04lX)", adapter.description, static_cast<unsigned long>(adapter.vendor_id), static_cast<unsigned long>(adapter.device_id));
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Session] GPU driver: %.512s version %u.%u.%u.%u", adapter.driver,
 		static_cast<unsigned int>(HIWORD(driverHigh)), static_cast<unsigned int>(LOWORD(driverHigh)), static_cast<unsigned int>(HIWORD(driverLow)), static_cast<unsigned int>(LOWORD(driverLow)));
-#endif
 }
 
 

@@ -84,7 +84,7 @@
 #include "shdlib.h"
 
 #if defined(GENONLINE)
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3D8)
 // TheSuperHackers @build bobtista 05/12/2026 bgfx builds link no D3D9 translation layer. Only the borderless choice is kept.
 static bool GenOnlineBgfxBorderless = false;
 static void GenOnlineD3D8To9SetOptions(bool enabled, bool borderless) { GenOnlineBgfxBorderless = borderless; }
@@ -337,6 +337,8 @@ bool DX8Wrapper::Should_Present_Composed(bool minimized)
 void DX8Wrapper::Set_GenOnline_Composed(bool composed)
 {
 	static const unsigned RETRY_DELAY_MS = 1000;
+	static const unsigned MAX_RETRY_DELAY_MS = 30000;
+	static unsigned retryDelay = RETRY_DELAY_MS;
 	static bool retry = false;
 	static unsigned lastAttempt = 0;
 
@@ -346,9 +348,14 @@ void DX8Wrapper::Set_GenOnline_Composed(bool composed)
 	// Only a flip model swap chain holds the refresh mode, and only a composed one has to go back.
 	const bool change = composed ? GenOnlineD3D8To9IsFlipModel() : GenOnlineD3D8To9IsComposed();
 	const unsigned now = ::GetTickCount();
-	if (!change && !retry)
+	// GenOnline @bugfix arcticdolphin 16/12/2026 A failed switch is only tried again while the switch is still wanted, and each failure doubles the wait, so a reset that keeps failing does not stall every second.
+	if (!change)
+	{
+		retry = false;
+		retryDelay = RETRY_DELAY_MS;
 		return;
-	if (retry && now - lastAttempt < RETRY_DELAY_MS)
+	}
+	if (retry && now - lastAttempt < retryDelay)
 		return;
 
 	lastAttempt = now;
@@ -357,8 +364,11 @@ void DX8Wrapper::Set_GenOnline_Composed(bool composed)
 	if (retry)
 	{
 		GenOnlineD3D8To9SetComposed(previous);
+		GenOnline_Log("[RENDER] d3d9ex: the switch to %s presents failed, next try in %u ms", composed ? "composed" : "flip model", retryDelay);
+		retryDelay = retryDelay < MAX_RETRY_DELAY_MS / 2 ? retryDelay * 2 : MAX_RETRY_DELAY_MS;
 		return;
 	}
+	retryDelay = RETRY_DELAY_MS;
 	GenOnline_Log("[RENDER] d3d9ex: presents %s", composed ? "composed" : "through the flip model");
 
 	// A minimized window draws nothing, so one empty frame tells the driver about the new swap chain.
@@ -2328,6 +2338,34 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 			}
 			else
 #endif
+#if defined(GENONLINE)
+			// GenOnline @bugfix arcticdolphin 16/12/2026 A pending reset is tried at most once a second and only a device that is really lost sleeps, so a present that reports a loss the device state does not confirm can no longer hold the game at a few frames a second.
+			if (hr==D3DERR_DEVICENOTRESET) {
+				static unsigned lastReset = 0;
+				static unsigned resets = 0;
+				const unsigned now = ::GetTickCount();
+				if (lastReset == 0 || now - lastReset >= 1000) {
+					lastReset = now != 0 ? now : 1;
+					const bool reset = Reset_Device();
+					if (GenOnlineD3D8To9ShouldLogFailure(++resets)) {
+						GenOnline_Log("[RENDER] the device asked for a reset after a present, reset %s (%u so far)", reset ? "succeeded" : "failed", resets);
+					}
+				}
+			}
+			else if (hr==D3DERR_DEVICELOST) {
+				static unsigned losses = 0;
+				if (GenOnlineD3D8To9ShouldLogFailure(++losses)) {
+					GenOnline_Log("[RENDER] the device is lost after a present, waiting 200 ms (%u so far)", losses);
+				}
+				ThreadClass::Sleep_Ms(200);
+			}
+			else {
+				static unsigned unconfirmed = 0;
+				if (GenOnlineD3D8To9ShouldLogFailure(++unconfirmed)) {
+					GenOnline_Log("[RENDER] a present reported a lost device that the device state does not confirm hr=0x%08lX (%u so far)", static_cast<unsigned long>(hr), unconfirmed);
+				}
+			}
+#else
 			if (hr==D3DERR_DEVICENOTRESET) {
 				WWDEBUG_SAY(("DX8Wrapper::End_Scene is resetting the device."));
 				Reset_Device();
@@ -2336,6 +2374,7 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 				// Sleep it not active
 				ThreadClass::Sleep_Ms(200);
 			}
+#endif
 		}
 #if defined(GENONLINE)
 		// GenOnline @bugfix arcticdolphin 02/12/2026 A removed or hung device takes no reset, so rendering stops and W3DDisplay ends the game.
@@ -2973,7 +3012,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	bool rendertarget
 )
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3DX)
 	// TheSuperHackers @build bobtista 05/12/2026 bgfx builds have no D3D device and link no D3DX.
 	return nullptr;
 #else
@@ -3101,7 +3140,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	MipCountType mip_level_count
 )
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3DX)
 	// TheSuperHackers @build bobtista 05/12/2026 bgfx builds have no D3D device and link no D3DX.
 	return nullptr;
 #else
@@ -3151,7 +3190,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	MipCountType mip_level_count
 )
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3DX)
 	// TheSuperHackers @build bobtista 05/12/2026 bgfx builds have no D3D device and link no D3DX.
 	return nullptr;
 #else
@@ -3197,12 +3236,10 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 	D3DPOOL pool
 )
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	if (D3DDevice == nullptr)
 	{
 		return nullptr;
 	}
-#endif
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
 	IDirect3DTexture8* texture = nullptr;
@@ -3285,7 +3322,7 @@ IDirect3DCubeTexture8* DX8Wrapper::_Create_DX8_Cube_Texture
 	bool rendertarget
 )
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3DX)
 	// TheSuperHackers @build bobtista 05/12/2026 bgfx builds have no D3D device and link no D3DX.
 	return nullptr;
 #else
@@ -3434,7 +3471,7 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 	D3DPOOL pool
 )
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3DX)
 	// TheSuperHackers @build bobtista 05/12/2026 bgfx builds have no D3D device and link no D3DX.
 	return nullptr;
 #else
@@ -3514,12 +3551,10 @@ IDirect3DVolumeTexture8* DX8Wrapper::_Create_DX8_Volume_Texture
 
 IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format)
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	if (D3DDevice == nullptr)
 	{
 		return nullptr;
 	}
-#endif
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
 
@@ -3535,7 +3570,7 @@ IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(unsigned int width, unsigned
 
 IDirect3DSurface8 * DX8Wrapper::_Create_DX8_Surface(const char *filename_)
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
+#if !defined(GGC_HAS_D3DX)
 	// TheSuperHackers @build bobtista 05/12/2026 bgfx builds have no D3D device and link no D3DX.
 	return nullptr;
 #else
@@ -3854,12 +3889,10 @@ void DX8Wrapper::Set_Light_Environment(LightEnvironmentClass* light_env)
 
 IDirect3DSurface8 * DX8Wrapper::_Get_DX8_Front_Buffer()
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	if (D3DDevice == nullptr)
 	{
 		return nullptr;
 	}
-#endif
 	DX8_THREAD_ASSERT();
 	D3DDISPLAYMODE mode;
 
@@ -3875,12 +3908,10 @@ IDirect3DSurface8 * DX8Wrapper::_Get_DX8_Front_Buffer()
 
 SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	if (D3DDevice == nullptr)
 	{
 		return nullptr;
 	}
-#endif
 	DX8_THREAD_ASSERT();
 
 	IDirect3DSurface8 * bb;
@@ -4364,12 +4395,10 @@ void DX8Wrapper::Flush_DX8_Resource_Manager(unsigned int bytes)
 
 unsigned int DX8Wrapper::Get_Free_Texture_RAM()
 {
-#if defined(GGC_RENDER_BACKEND_BGFX)
 	if (D3DDevice == nullptr)
 	{
 		return 0;
 	}
-#endif
 	DX8_Assert();
 	DX8_RECORD_DX8_CALLS();
 	return DX8Wrapper::_Get_D3D_Device8()->GetAvailableTextureMem();

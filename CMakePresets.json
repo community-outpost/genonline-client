@@ -238,6 +238,19 @@
             }
         },
         {
+            "name": "win32-vcpkg-multi",
+            "inherits": "win32-vcpkg",
+            "displayName": "Windows 32bit VCPKG Release (D3D9Ex and bgfx)",
+            "description": "Zero Hour game only, with the D3D9Ex and bgfx DX11 backends in one exe that picks one at startup",
+            "cacheVariables": {
+                "GGC_RENDER_BACKEND": "multi",
+                "GGC_BGFX_RENDERER": "dx11",
+                "RTS_BUILD_GENERALS": "OFF",
+                "RTS_BUILD_GENERALS_TOOLS": "OFF",
+                "RTS_BUILD_ZEROHOUR_TOOLS": "OFF"
+            }
+        },
+        {
             "name": "win64-vcpkg-bgfx-sdl3",
             "inherits": "default-vcpkg",
             "displayName": "Windows 64bit VCPKG Release (bgfx, SDL3)",
@@ -302,6 +315,36 @@
             },
             "cacheVariables": {
                 "GGC_BGFX_RENDERER": "vulkan"
+            }
+        },
+        {
+            "name": "web",
+            "inherits": "default-vcpkg",
+            "displayName": "Web VCPKG Release (bgfx WebGL2, SDL3)",
+            "generator": "Ninja",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "VCPKG_TARGET_TRIPLET": "wasm32-emscripten-pthreads",
+                "CMAKE_C_FLAGS": "-pthread -fwasm-exceptions",
+                "CMAKE_CXX_FLAGS": "-pthread -fwasm-exceptions",
+                "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+                "GGC_RENDER_BACKEND": "bgfx",
+                "GGC_BGFX_RENDERER": "essl",
+                "SAGE_USE_SDL3": "ON",
+                "RTS_GAMEMEMORY_ENABLE": "OFF",
+                "RTS_BUILD_OPTION_LEGACY_MEDIA": "OFF",
+                "RTS_BUILD_GENERALS": "OFF",
+                "RTS_BUILD_GENERALS_TOOLS": "OFF",
+                "RTS_BUILD_ZEROHOUR_TOOLS": "OFF",
+                "RTS_BUILD_CORE_TOOLS": "OFF"
+            }
+        },
+        {
+            "name": "web-node",
+            "inherits": "web",
+            "displayName": "Web for Node VCPKG Release (headless replays)",
+            "cacheVariables": {
+                "GENONLINE_WEB_NODE": "ON"
             }
         },
         {
@@ -466,6 +509,13 @@
             "targets": ["z_generals"]
         },
         {
+            "name": "win32-vcpkg-multi",
+            "configurePreset": "win32-vcpkg-multi",
+            "displayName": "Build Windows 32bit VCPKG Release (D3D9Ex and bgfx)",
+            "description": "Build Windows 32bit VCPKG Release (D3D9Ex and bgfx)",
+            "configuration": "Release"
+        },
+        {
             "name": "win64-vcpkg-bgfx-sdl3",
             "configurePreset": "win64-vcpkg-bgfx-sdl3",
             "displayName": "Build Windows 64bit VCPKG Release (bgfx, SDL3)",
@@ -486,6 +536,22 @@
             "configurePreset": "linux",
             "displayName": "Build Linux VCPKG Release (bgfx Vulkan, SDL3)",
             "description": "Build Linux VCPKG Release (bgfx Vulkan, SDL3)",
+            "configuration": "Release",
+            "targets": ["z_generals"]
+        },
+        {
+            "name": "web",
+            "configurePreset": "web",
+            "displayName": "Build Web VCPKG Release (bgfx WebGL2, SDL3)",
+            "description": "Build Web VCPKG Release (bgfx WebGL2, SDL3)",
+            "configuration": "Release",
+            "targets": ["z_generals"]
+        },
+        {
+            "name": "web-node",
+            "configurePreset": "web-node",
+            "displayName": "Build Web for Node VCPKG Release (headless replays)",
+            "description": "Build Web for Node VCPKG Release (headless replays)",
             "configuration": "Release",
             "targets": ["z_generals"]
         },
@@ -575,6 +641,14 @@
             "displayName": "Test Windows 32bit VCPKG Debug",
             "description": "Test Windows 32bit VCPKG Debug",
             "configuration": "Debug"
+        },
+        {
+            "name": "win32-vcpkg-multi",
+            "inherits": "default",
+            "configurePreset": "win32-vcpkg-multi",
+            "displayName": "Test Windows 32bit VCPKG Release (D3D9Ex and bgfx)",
+            "description": "Test Windows 32bit VCPKG Release (D3D9Ex and bgfx)",
+            "configuration": "Release"
         }
     ],
     "workflowPresets": [
@@ -735,6 +809,19 @@
             ]
         },
         {
+            "name": "win32-vcpkg-multi",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "win32-vcpkg-multi"
+                },
+                {
+                    "type": "build",
+                    "name": "win32-vcpkg-multi"
+                }
+            ]
+        },
+        {
             "name": "win64-vcpkg-bgfx-sdl3",
             "steps": [
                 {
@@ -770,6 +857,19 @@
                 {
                     "type": "build",
                     "name": "linux"
+                }
+            ]
+        },
+        {
+            "name": "web",
+            "steps": [
+                {
+                    "type": "configure",
+                    "name": "web"
+                },
+                {
+                    "type": "build",
+                    "name": "web"
                 }
             ]
         },

@@ -96,6 +96,16 @@ std::vector<uint8_t> RandomBytes(size_t count)
 #if !defined(_WIN32)
 #if defined(__APPLE__)
 	arc4random_buf(bytes.data(), bytes.size());
+#elif defined(__EMSCRIPTEN__)
+	// getentropy fills at most 256 bytes per call.
+	for (size_t offset = 0; offset < bytes.size(); offset += 256)
+	{
+		if (getentropy(bytes.data() + offset, std::min<size_t>(256, bytes.size() - offset)) != 0)
+		{
+			bytes.clear();
+			break;
+		}
+	}
 #else
 	if (getrandom(bytes.data(), bytes.size(), 0) != (ssize_t)bytes.size())
 	{
@@ -561,6 +571,11 @@ void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt)
 			}
 			result.outcome = error.error == "invalid_grant" ? Outcome::InvalidGrant : Outcome::Failed;
 			result.error = "the token endpoint answered " + std::to_string(statusCode) + (error.error.empty() ? std::string() : " " + error.error);
+			// The description says why a saved login was refused, such as a refresh token that was already redeemed or revoked.
+			if (error.error_description.has_value() && !error.error_description->empty())
+			{
+				result.error += ": " + error.error_description->substr(0, 200);
+			}
 			Finish(attempt, result);
 		}, nullptr, -1, true);
 }

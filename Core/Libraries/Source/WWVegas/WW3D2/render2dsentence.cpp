@@ -70,7 +70,9 @@
 #if !defined(_WIN32) && !defined(__APPLE__)
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#if !defined(__EMSCRIPTEN__)
 #include <fontconfig/fontconfig.h>
+#endif
 #endif
 
 #include <Utility/algorithm_adapter.h>
@@ -547,33 +549,30 @@ Render2DSentenceClass::Build_Textures ()
 		//	Copy the contents of the texture from the surface
 		//
 #if defined(_WIN32)
-#if defined(GGC_RENDER_BACKEND_BGFX)
-		texture_surface->Copy (0, 0, 0, 0, desc.Width, desc.Height, curr_surface);
-#else
-		DX8Wrapper::_Copy_DX8_Rects (curr_surface->Peek_D3D_Surface (), nullptr, 0, texture_surface->Peek_D3D_Surface (), nullptr);
-#endif
+		Renderer::Copy_Surface (texture_surface, curr_surface, desc.Width, desc.Height);
 		REF_PTR_RELEASE (texture_surface);
 #else
-		TextureClass::MutableTextureMipView mip = new_texture->Begin_Mip_Write(0);
+		RenderTextureLevel mip;
+		const bool locked = Renderer::Lock_Texture_Level(new_texture, 0, mip);
 		const unsigned bytes_per_pixel = ::Get_Bytes_Per_Pixel(desc.Format);
-		if (mip.Is_Valid() && bytes_per_pixel != 0) {
+		if (locked && bytes_per_pixel != 0) {
 			int source_pitch = 0;
 			const unsigned char *source_bits = static_cast<const unsigned char *>(curr_surface->Lock(&source_pitch));
 			if (source_bits != nullptr && source_pitch > 0) {
 				unsigned copy_width = desc.Width;
 				unsigned copy_height = desc.Height;
-				if (copy_width > mip.Width) {
-					copy_width = mip.Width;
+				if (copy_width > mip.width) {
+					copy_width = mip.width;
 				}
-				if (copy_height > mip.Height) {
-					copy_height = mip.Height;
+				if (copy_height > mip.height) {
+					copy_height = mip.height;
 				}
 
 				const unsigned row_bytes = copy_width * bytes_per_pixel;
-				unsigned char *dest_bits = mip.Data;
+				unsigned char *dest_bits = mip.data;
 				for (unsigned row = 0; row < copy_height; ++row) {
 					::memcpy(dest_bits, source_bits, row_bytes);
-					dest_bits += mip.Pitch;
+					dest_bits += mip.pitch;
 					source_bits += source_pitch;
 				}
 			}
@@ -581,7 +580,7 @@ Render2DSentenceClass::Build_Textures ()
 				curr_surface->Unlock();
 			}
 		}
-		new_texture->End_Mip_Write(0);
+		Renderer::Unlock_Texture_Level(new_texture, 0, mip);
 #endif
 
 		//
@@ -2371,6 +2370,12 @@ FontCharsClass::Create_GDI_Font (const char *font_name)
 	IsUIFont = UIFontDataIndex >= 0;
 	if (!IsUIFont) {
 #endif
+#if defined(GENONLINE) && defined(__EMSCRIPTEN__)
+	// GenOnline @fix bobtista 17/12/2026 A browser has no system fonts, so only the embedded UI fonts load.
+	const unsigned char *font_path = nullptr;
+	int face_index = 0;
+	bool found_font = false;
+#else
 	FcConfig *config = FcInitLoadConfigAndFonts();
 	FcPattern *pattern = config != nullptr
 		? FcNameParse(reinterpret_cast<const FcChar8 *>(resolved_name))
@@ -2395,11 +2400,13 @@ FontCharsClass::Create_GDI_Font (const char *font_name)
 	if (found_font) {
 		FcPatternGetInteger(match, FC_INDEX, 0, &face_index);
 	}
+#endif
 
 	FT_Error face_error = found_font
 		? FT_New_Face(FTLibrary, reinterpret_cast<const char *>(font_path), face_index, &FTFace)
 		: FT_Err_Cannot_Open_Resource;
 
+#if !defined(__EMSCRIPTEN__)
 	if (match != nullptr) {
 		FcPatternDestroy(match);
 	}
@@ -2409,6 +2416,7 @@ FontCharsClass::Create_GDI_Font (const char *font_name)
 	if (config != nullptr) {
 		FcConfigDestroy(config);
 	}
+#endif
 	if (face_error != 0) {
 		FT_Done_FreeType(FTLibrary);
 		FTLibrary = nullptr;

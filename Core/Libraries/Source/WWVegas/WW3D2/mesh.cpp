@@ -351,9 +351,18 @@ int MeshClass::Get_Num_Polys() const
 }
 
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
-extern "C" int GGC_GetBgfxSunShadowCullBox(float * center3, float * radius);
-#endif
+// GenOnline @performance bobtista 16/12/2026 A mesh whose shadow cannot reach the camera view casts nothing visible.
+static bool sunShadowReachesView(const AABoxClass & box, const CameraClass & camera)
+{
+	const float casterCenter[3] = { box.Center.X, box.Center.Y, box.Center.Z };
+	float reachCenter[3];
+	float reachRadius = 0.0f;
+	if (!Renderer::Get_Sun_Shadow_Reach(casterCenter, box.Extent.Length(), reachCenter, &reachRadius))
+	{
+		return true;
+	}
+	return !camera.Cull_Sphere(SphereClass(Vector3(reachCenter[0], reachCenter[1], reachCenter[2]), reachRadius));
+}
 
 void MeshClass::Render(RenderInfoClass & rinfo)
 {
@@ -388,15 +397,16 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 
 		const FrustumClass & frustum=rinfo.Camera.Get_Frustum();
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
 		bool meshInView = Model->Get_Flag(MeshGeometryClass::SKIN) ||
 				CollisionMath::Overlap_Test(frustum,Get_Bounding_Box())!=CollisionMath::OUTSIDE;
+		// GenOnline @performance bobtista 16/12/2026 A mesh kept only for the sun shadow map is queued caster only so it skips the color view.
+		bool shadowCasterOnly = Renderer::Is_Shadow_Caster_Pass_Active() && Renderer::Is_Shadow_Caster_Only_Enabled();
 		// GenOnline @bugfix bobtista 13/12/2026 Off camera meshes inside the sun shadow cull sphere still render so their shadows reach the visible ground.
 		if (!meshInView)
 		{
 			float sc[3];
 			float sr = 0.0f;
-			if (GGC_GetBgfxSunShadowCullBox(sc, &sr) != 0 && sr > 0.0f)
+			if (Renderer::Get_Sun_Shadow_Cull_Sphere(sc, &sr) && sr > 0.0f)
 			{
 				const AABoxClass & bb = Get_Bounding_Box();
 				const float adx = bb.Center.X - sc[0];
@@ -418,17 +428,14 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 				{
 					distSq += dz * dz;
 				}
-				if (distSq <= sr * sr)
+				if (distSq <= sr * sr && sunShadowReachesView(bb, rinfo.Camera))
 				{
 					meshInView = true;
+					shadowCasterOnly = Renderer::Is_Shadow_Caster_Only_Enabled();
 				}
 			}
 		}
 		if ( meshInView )
-#else
-		if (	Model->Get_Flag(MeshGeometryClass::SKIN) ||
-				CollisionMath::Overlap_Test(frustum,Get_Bounding_Box())!=CollisionMath::OUTSIDE )
-#endif
 		{
 			bool rendered_something = false;
 
@@ -486,7 +493,7 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 				DX8PolygonRendererListIterator it(&(Model->PolygonRendererList));
 				while (!it.Is_Done()) {
 					DX8PolygonRendererClass* polygon_renderer=it.Peek_Obj();
-					polygon_renderer->Get_Texture_Category()->Add_Render_Task(polygon_renderer,this);
+					polygon_renderer->Get_Texture_Category()->Add_Render_Task(polygon_renderer,this,shadowCasterOnly);
 					it.Next();
 				}
 
@@ -498,7 +505,8 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 			** If the rendering context specifies procedural material passes, register them
 			** for rendering
 			*/
-			for (int i=0; i<rinfo.Additional_Pass_Count(); i++) {
+			const int additionalPassCount = shadowCasterOnly ? 0 : rinfo.Additional_Pass_Count();
+			for (int i=0; i<additionalPassCount; i++) {
 
 				MaterialPassClass * matpass = rinfo.Peek_Additional_Pass(i);
 
@@ -529,7 +537,7 @@ void MeshClass::Render(RenderInfoClass & rinfo)
 			/*
 			** If we have a decal mesh, link it into the mesh rendering system
 			*/
-			if (	(DecalMesh != nullptr) &&
+			if (	(DecalMesh != nullptr) && !shadowCasterOnly &&
 					((rinfo.Current_Override_Flags() & RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY) == 0))
 			{
 				const SphereClass & ws_sphere = Get_Bounding_Sphere();

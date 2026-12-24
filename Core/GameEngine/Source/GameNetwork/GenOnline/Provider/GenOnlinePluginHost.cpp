@@ -37,7 +37,9 @@
 #include "GameNetwork/PeerTransport/PeerRouteLabel.h"
 
 #include <chrono>
+#include <cstdarg>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -59,8 +61,6 @@ constexpr uint32_t kPluginApiMinSize = static_cast<uint32_t>(offsetof(GenOnlineP
 constexpr uint32_t kLinkedAccountApiMinSize = static_cast<uint32_t>(sizeof(GenOnlinePluginLinkedAccountApi));
 constexpr uint32_t kAnticheatApiMinSize = static_cast<uint32_t>(offsetof(GenOnlinePluginAnticheatApi, MessageArrived) + sizeof(void*));
 constexpr uint32_t kTransportApiMinSize = static_cast<uint32_t>(offsetof(GenOnlinePluginTransportApi, DisconnectAll) + sizeof(void*));
-
-constexpr const char* s_pluginPublicKeys[] = { GenOnlinePluginKeys::kPluginsCurrent, GenOnlinePluginKeys::kPluginsNext };
 
 // The plugin names that this build loads, each with the lowest manifest version that it accepts, so an older
 // signed plugin cannot replace a newer one. A name that the list does not hold is refused. A new plugin gets an
@@ -88,6 +88,8 @@ GenOnlinePluginHostApi s_hostApi = {};
 GenOnlinePluginHostApi s_transportOnlyHostApi = {};
 bool s_bPluginLoaded = false;
 bool s_bPluginLoadFailed = false;
+// Why the last LoadPlugin did not load its plugin, for the error that the player sees.
+std::string s_pluginLoadError;
 // True when the plugin that LoadPlugin chose for its transport only failed to load. The game then uses the standard connection.
 bool s_bTransportPluginLoadFailed = false;
 // True while LoadPlugin loads a plugin whose failure blocks online play.
@@ -153,28 +155,6 @@ bool IsValidPluginName(const std::string& pluginName)
 	return true;
 }
 
-std::wstring GetExecutableDirectory()
-{
-	std::vector<wchar_t> buffer(MAX_PATH);
-	for (;;)
-	{
-		const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-		if (length == 0)
-		{
-			return std::wstring();
-		}
-
-		if (length < buffer.size())
-		{
-			std::wstring path(buffer.data(), length);
-			const size_t separator = path.find_last_of(L"\\/");
-			return separator == std::wstring::npos ? std::wstring() : path.substr(0, separator + 1);
-		}
-
-		buffer.resize(buffer.size() * 2);
-	}
-}
-
 // The provider name goes into service routes and SetPeerTransports, so it must have the syntax of a plugin transport name.
 bool IsValidProvider(const char* szProvider)
 {
@@ -229,6 +209,19 @@ bool ValidateTransportApi(const GenOnlinePluginTransportApi* pApi)
 		&& pApi->DisconnectAll != nullptr;
 }
 
+// Logs why the plugin does not load and keeps the reason for the error that the player sees.
+void RecordPluginLoadError(const char* szFormat, ...)
+{
+	char reason[1024];
+	va_list args;
+	va_start(args, szFormat);
+	vsnprintf(reason, sizeof(reason), szFormat, args);
+	va_end(args);
+
+	s_pluginLoadError = reason;
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: %s", reason);
+}
+
 // Checks one sub interface against its capability bit. A set bit with an invalid table refuses the plugin.
 template <typename TApi>
 bool AcceptSubInterface(const GenOnlinePluginApi& api, uint32_t capability, const TApi* pApi, bool (*validate)(const TApi*), const char* szName, const TApi*& outApi)
@@ -246,7 +239,7 @@ bool AcceptSubInterface(const GenOnlinePluginApi& api, uint32_t capability, cons
 
 	if (!validate(pApi))
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: The %s table is missing, too small, of another version or incomplete", szName);
+		RecordPluginLoadError("The %s table is missing, too small, of another version or incomplete", szName);
 		return false;
 	}
 
@@ -629,6 +622,7 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 
 	s_bPluginLoadFailed = false;
 	s_bTransportPluginLoadFailed = false;
+	s_pluginLoadError.clear();
 
 	FillHostApi();
 
@@ -665,44 +659,45 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 
 	if (!IsValidPluginName(pluginName))
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Refusing plugin name '%s', only letters, digits and underscores are allowed", pluginName.c_str());
+		RecordPluginLoadError("Refusing plugin name '%s', only letters, digits and underscores are allowed", pluginName.c_str());
 		MarkPluginLoadFailed();
 		return;
 	}
 
-	const std::wstring exeDirectory = GetExecutableDirectory();
-	if (exeDirectory.empty())
+	std::string exeDirectory;
+	if (!GenOnlinePluginPlatform::GetExecutableFolder(exeDirectory))
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Cannot determine the game executable directory");
+		RecordPluginLoadError("Cannot determine the game executable directory");
 		MarkPluginLoadFailed();
 		return;
 	}
 
-	const std::string pluginsFolder = to_utf8(exeDirectory + L"plugins");
-	const std::string pluginPathUtf8 = GenOnlinePluginPlatform::JoinPath(pluginsFolder, pluginName + "\\" + pluginName + ".dll");
+	const std::string pluginsFolder = GenOnlinePluginPlatform::JoinPath(exeDirectory, "plugins");
+	const std::string pluginPathUtf8 = GenOnlinePluginPlatform::JoinPath(pluginsFolder, pluginName + "\\" + GenOnlinePluginPlatform::ModuleFileName(pluginName));
 
 	NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] Attempting to load plugin from %s", pluginPathUtf8.c_str());
 
 	// The signed manifest names the SHA256 of every plugin file. The files and their folders stay locked until the plugin unloads.
 	// A build with a plugin key refuses every plugin that fails the check, debug builds included.
+	const std::span<const char* const> pluginPublicKeys = GenOnlinePluginKeys::GetPublicKeys();
 	std::string trustError;
 	bool bTrusted = false;
-	if (!GenOnlinePluginTrust::HasPublicKeys(s_pluginPublicKeys))
+	if (!GenOnlinePluginTrust::HasPublicKeys(pluginPublicKeys))
 	{
 		trustError = "this build has no plugin signing keys";
 	}
 	else
 	{
-		bTrusted = GenOnlinePluginTrust::VerifyPluginFolder(pluginsFolder, pluginName, GENONLINE_PLUGIN_API_VERSION, s_pluginPublicKeys, s_allowedPlugins, s_pluginFiles, trustError);
+		bTrusted = GenOnlinePluginTrust::VerifyPluginFolder(pluginsFolder, pluginName, GENONLINE_PLUGIN_API_VERSION, pluginPublicKeys, s_allowedPlugins, s_pluginFiles, trustError);
 	}
 
 	if (bTrusted)
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] Plugin %s %s has a valid signed manifest", pluginName.c_str(), s_pluginFiles.GetVersion().c_str());
 	}
-	else if (!GenOnlinePluginTrust::MayLoadUnverifiedPlugin(s_pluginPublicKeys, kAllowUnsignedPlugins))
+	else if (!GenOnlinePluginTrust::MayLoadUnverifiedPlugin(pluginPublicKeys, kAllowUnsignedPlugins))
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Refusing plugin %s, %s", pluginName.c_str(), trustError.c_str());
+		RecordPluginLoadError("Refusing plugin %s, %s", pluginName.c_str(), trustError.c_str());
 		FailPluginLoad(nullptr);
 		return;
 	}
@@ -712,7 +707,7 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 		std::string openError;
 		if (!s_pluginFiles.OpenUnverifiedMainFile(pluginsFolder, pluginName, openError))
 		{
-			NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Refusing plugin %s, %s", pluginName.c_str(), openError.c_str());
+			RecordPluginLoadError("Refusing plugin %s, %s", pluginName.c_str(), openError.c_str());
 			FailPluginLoad(nullptr);
 			return;
 		}
@@ -723,23 +718,23 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 	GenOnlinePluginPlatform::Module hModule = GenOnlinePluginPlatform::LoadModule(s_pluginFiles.GetMainFile(), loadError);
 	if (hModule == nullptr)
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Failed to load %s, %s", s_pluginFiles.GetMainFilePath().c_str(), loadError.c_str());
+		RecordPluginLoadError("Failed to load %s, %s", s_pluginFiles.GetMainFilePath().c_str(), loadError.c_str());
 		FailPluginLoad(nullptr);
-		return;
-	}
-
-	// This check runs after DllMain of the module and of its imports, so it detects a swapped module only after its code ran.
-	if (!GenOnlinePluginPlatform::IsModuleBackedByFile(hModule, s_pluginFiles.GetMainFile()))
-	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: The loaded module is not the hashed file %s", pluginPathUtf8.c_str());
-		FailPluginLoad(hModule);
 		return;
 	}
 
 	GenOnlinePluginGetApiFn fnGetApi = reinterpret_cast<GenOnlinePluginGetApiFn>(GenOnlinePluginPlatform::GetSymbol(hModule, GENONLINE_PLUGIN_GET_API_EXPORT_NAME));
 	if (fnGetApi == nullptr)
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: %s does not export %s, it is not a GenOnline plugin API %u plugin", pluginPathUtf8.c_str(), GENONLINE_PLUGIN_GET_API_EXPORT_NAME, GENONLINE_PLUGIN_API_VERSION);
+		RecordPluginLoadError("%s does not export %s, it is not a GenOnline plugin API %u plugin", pluginPathUtf8.c_str(), GENONLINE_PLUGIN_GET_API_EXPORT_NAME, GENONLINE_PLUGIN_API_VERSION);
+		FailPluginLoad(hModule);
+		return;
+	}
+
+	// This check runs after DllMain of the module and of its imports, so it detects a swapped module only after its code ran.
+	if (!GenOnlinePluginPlatform::IsModuleBackedByFile(hModule, s_pluginFiles.GetMainFile()))
+	{
+		RecordPluginLoadError("The loaded module is not the hashed file %s", pluginPathUtf8.c_str());
 		FailPluginLoad(hModule);
 		return;
 	}
@@ -752,14 +747,14 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 	const int32_t getApiResult = fnGetApi(GENONLINE_PLUGIN_API_VERSION, pHostApi, &api);
 	if (getApiResult != GENONLINE_PLUGIN_RESULT_OK)
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: %s returned %d - %s", GENONLINE_PLUGIN_GET_API_EXPORT_NAME, getApiResult, DescribeResult(getApiResult));
+		RecordPluginLoadError("%s returned %d - %s", GENONLINE_PLUGIN_GET_API_EXPORT_NAME, getApiResult, DescribeResult(getApiResult));
 		FailPluginLoad(hModule);
 		return;
 	}
 
 	if (api.structSize < kPluginApiMinSize || api.structSize > sizeof(GenOnlinePluginApi) || api.apiVersion != GENONLINE_PLUGIN_API_VERSION)
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Plugin table has size %u and version %u, this build needs size %u and version %u",
+		RecordPluginLoadError("Plugin table has size %u and version %u, this build needs size %u and version %u",
 			api.structSize, api.apiVersion, kPluginApiMinSize, GENONLINE_PLUGIN_API_VERSION);
 		FailPluginLoad(hModule);
 		return;
@@ -767,7 +762,7 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 
 	if (api.name == nullptr || api.Initialize == nullptr || api.Tick == nullptr || api.Shutdown == nullptr)
 	{
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[Plugin] ERROR: Plugin table lacks its name, Initialize, Tick or Shutdown");
+		RecordPluginLoadError("Plugin table lacks its name, Initialize, Tick or Shutdown");
 		FailPluginLoad(hModule);
 		return;
 	}
@@ -808,6 +803,7 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 		pTransport = nullptr;
 		if (GenOnlinePluginRoles::DoesTransportLossFailLoad(selection))
 		{
+			RecordPluginLoadError("The plugin %s does not load without its transport", api.name);
 			FailPluginLoad(hModule);
 			return;
 		}
@@ -823,7 +819,7 @@ void GenOnlinePluginHost::LoadPlugin(const std::vector<GenOnlinePluginRoles::Plu
 	{
 		// A failed Initialize() leaves the plugin with no middleware platform, so every
 		// subsequent call would fail. Tear it back down rather than running half-loaded.
-		NetworkLog(ELogVerbosity::LOG_RELEASE, "[AC] FATAL: Plugin Initialize returned %d - %s", initResult, DescribeResult(initResult));
+		RecordPluginLoadError("Plugin Initialize returned %d - %s", initResult, DescribeResult(initResult));
 
 		// Initialize() is responsible for cleaning up after itself on failure, but call
 		// Shutdown() anyway, it is documented as idempotent.
@@ -955,6 +951,11 @@ bool GenOnlinePluginHost::IsPluginLoaded()
 bool GenOnlinePluginHost::DidPluginFailToLoad()
 {
 	return s_bPluginLoadFailed;
+}
+
+const std::string& GenOnlinePluginHost::GetPluginLoadError()
+{
+	return s_pluginLoadError;
 }
 
 bool GenOnlinePluginHost::DidTransportPluginFailToLoad()

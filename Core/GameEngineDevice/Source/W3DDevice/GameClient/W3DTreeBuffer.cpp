@@ -89,9 +89,7 @@ enum
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "d3dx8tex.h"
-#if defined(GGC_RENDER_BACKEND_BGFX)
 #include "WW3D2/formconv.h"
-#endif
 #include <algorithm>
 
 
@@ -137,27 +135,18 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 	Get_Filter().Set_U_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 	Get_Filter().Set_V_Addr_Mode(TextureFilterClass::TEXTURE_ADDRESS_CLAMP);
 
-	IDirect3DSurface8 *surface_level;
 	D3DSURFACE_DESC surface_desc;
 	D3DLOCKED_RECT locked_rect;
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	MutableTextureMipView mip = Begin_Mip_Write(0);
-	if (!mip.Is_Valid())
+	RenderTextureLevel mip;
+	if (!Renderer::Lock_Texture_Level(this, 0, mip))
 	{
 		return 0;
 	}
-	surface_level = nullptr;
-	surface_desc.Format = WW3DFormat_To_D3DFormat(mip.Format);
-	surface_desc.Width = mip.Width;
-	surface_desc.Height = mip.Height;
-	locked_rect.pBits = mip.Data;
-	locked_rect.Pitch = mip.Pitch;
-#else
-	DX8_ErrorCode(Peek_D3D_Texture()->GetSurfaceLevel(0, &surface_level));
-	DX8_ErrorCode(surface_level->GetDesc(&surface_desc));
-
-	DX8_ErrorCode(surface_level->LockRect(&locked_rect, nullptr, 0));
-#endif
+	surface_desc.Format = WW3DFormat_To_D3DFormat(mip.format);
+	surface_desc.Width = mip.width;
+	surface_desc.Height = mip.height;
+	locked_rect.pBits = mip.data;
+	locked_rect.Pitch = mip.pitch;
 
 	Int tilePixelExtent = TILE_PIXEL_EXTENT;
 //	Int numRows = surface_desc.Height/(tilePixelExtent+TILE_OFFSET);
@@ -206,17 +195,11 @@ int W3DTreeBuffer::W3DTreeTextureClass::update(W3DTreeBuffer *buffer)
 		}
 
 	}
-#if defined(GGC_RENDER_BACKEND_BGFX)
-	End_Mip_Write(0);
-	Generate_Mip_Levels();
-#else
-	DX8_ErrorCode(surface_level->UnlockRect());
-	surface_level->Release();
-	DX8_ErrorCode(D3DXFilterTexture(Peek_D3D_Texture(), nullptr, (UINT)0, D3DX_FILTER_BOX));
+	Renderer::Unlock_Texture_Level_Checked(this, 0, mip);
+	Renderer::Generate_Texture_Mip_Levels(this);
 	if (WW3D::Get_Texture_Reduction()) {
-		DX8_ErrorCode(Peek_D3D_Texture()->SetLOD((DWORD)WW3D::Get_Texture_Reduction()));
+		Renderer::Set_Texture_LOD_Checked(this, WW3D::Get_Texture_Reduction());
 	}
-#endif
 	return(surface_desc.Height);
 }
 
@@ -312,15 +295,12 @@ ShaderClass ShaderClass::_PresetAlpha2DShader(SC_ALPHA_2D);
 //         Private Functions
 //-----------------------------------------------------------------------------
 
-#if defined(GGC_RENDER_BACKEND_BGFX)
-extern "C" int GGC_GetBgfxSunShadowCullBox(float * center3, float * radius);
-
 // GenOnline @bugfix bobtista 16/12/2026 An off camera tree inside the sun shadow cull sphere stays visible so its shadow reaches the visible ground.
-static Bool isInSunShadowCull(const SphereClass &bounds)
+static Bool isInSunShadowCull(const SphereClass &bounds, const CameraClass *camera)
 {
 	float center[3] = { 0.0f, 0.0f, 0.0f };
 	float radius = 0.0f;
-	if (GGC_GetBgfxSunShadowCullBox(center, &radius) == 0 || radius <= 0.0f)
+	if (!Renderer::Get_Sun_Shadow_Cull_Sphere(center, &radius) || radius <= 0.0f)
 	{
 		return false;
 	}
@@ -328,9 +308,20 @@ static Bool isInSunShadowCull(const SphereClass &bounds)
 	const float dy = bounds.Center.Y - center[1];
 	const float dz = bounds.Center.Z - center[2];
 	const float reach = radius + bounds.Radius;
-	return dx * dx + dy * dy + dz * dz <= reach * reach;
+	if (dx * dx + dy * dy + dz * dz > reach * reach)
+	{
+		return false;
+	}
+	// GenOnline @performance bobtista 16/12/2026 A tree whose shadow cannot reach the camera view casts nothing visible.
+	const float casterCenter[3] = { bounds.Center.X, bounds.Center.Y, bounds.Center.Z };
+	float reachCenter[3];
+	float reachRadius = 0.0f;
+	if (!Renderer::Get_Sun_Shadow_Reach(casterCenter, bounds.Radius, reachCenter, &reachRadius))
+	{
+		return true;
+	}
+	return !camera->Cull_Sphere(SphereClass(Vector3(reachCenter[0], reachCenter[1], reachCenter[2]), reachRadius));
 }
-#endif
 
 //=============================================================================
 // W3DTreeBuffer::cull
@@ -353,12 +344,10 @@ void W3DTreeBuffer::cull(const CameraClass * camera)
 	for (curTree=0; curTree<m_numTrees; curTree++) {
 		Bool doKey = false;	// We calculate the key when a tree becomes visible.
 		Bool visible = !camera->Cull_Sphere(m_trees[curTree].bounds);
-#if defined(GGC_RENDER_BACKEND_BGFX)
 		if (!visible)
 		{
-			visible = isInSunShadowCull(m_trees[curTree].bounds);
+			visible = isInSunShadowCull(m_trees[curTree].bounds, camera);
 		}
-#endif
 		if (visible != m_trees[curTree].visible) {
 			m_trees[curTree].visible=visible;
 			m_anythingChanged = true;
@@ -1844,15 +1833,7 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 		Renderer::Apply_Render_State_Changes();
 		if (m_dwTreeVertexShader) {
 			Renderer::Set_Vertex_Shader(m_dwTreeVertexShader);
-#if defined(GGC_RENDER_BACKEND_BGFX)
-			Renderer::Set_Texture_Coord_Source(0, RenderTexcoordSource_MeshUV, 0);
-			Renderer::Set_Texture_Coord_Source(1, RenderTexcoordSource_MeshUV, 1);
-			Renderer::Set_Texture_Transform_Count(1, 0);
-#else
-			DX8Wrapper::_Get_D3D_Device8()->SetTextureStageState(0,  D3DTSS_TEXCOORDINDEX, 0);
-			DX8Wrapper::_Get_D3D_Device8()->SetTextureStageState(1,  D3DTSS_TEXCOORDINDEX, 1);
-			DX8Wrapper::_Get_D3D_Device8()->SetTextureStageState(1,  D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
-#endif
+			Renderer::Set_Tree_Texture_Coords();
 		}
 		Renderer::Draw_Triangles(	0, m_curNumTreeIndices[bNdx]/3, 0,	m_curNumTreeVertices[bNdx]);
 	}

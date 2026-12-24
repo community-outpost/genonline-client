@@ -68,7 +68,9 @@ struct S3ScreenshotEntry
 #include <atomic>
 
 #include <curl/curl.h>
+#if !defined(__EMSCRIPTEN__)
 #include <sentry.h>
+#endif
 #include <chrono>
 #include "GenOnlineSettings.h"
 #include "GenOnlineMatchUploads.h"
@@ -749,6 +751,8 @@ public:
 	static std::string GetSentryRelease();
 	static std::string GetSentryStatus();
 	static void LogDisplayAdapter();
+	// Tags crash reports with the render backend this session runs and with the startup fallbacks that led to it.
+	static void TagRenderBackend();
 
 	GenOnlineAuthInterface* m_pAuthInterface = nullptr;
 	GenOnlineLobbyInterface* m_pLobbyInterface = nullptr;
@@ -824,6 +828,7 @@ public:
 	void NoteMatchStarted(uint64_t matchID) { m_matchLoadedPendingID = matchID; }
 
 private:
+	static void CaptureScreenshotPixels(bool bResizeForTransmit, std::function<void(std::vector<unsigned char>)> cbOnDataAvailable);
 	static void StartScreenshotWorker(bool bResizeForTransmit, std::function<void(std::vector<unsigned char>)> cbOnDataAvailable,
 		int width, int height, int pitch, GenOnlineMatchUploads::SurfacePixelFormat pixelFormat, std::vector<uint8_t> pixelData);
 

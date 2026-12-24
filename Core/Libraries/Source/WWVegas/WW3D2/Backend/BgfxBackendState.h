@@ -504,6 +504,7 @@ struct BgfxDraw
     float sunShadowReceive[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     unsigned zBiasUnits       = 0;
     float normalBias[4]       = { 0.0f, 0.0f, 0.0f, 0.0f };
+    bool shadowCasterOnly     = false;
     float legacyPixelShaderMode[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     float swayTable[11][4]    = {{0}};
     float shroudOffset[4]     = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -751,13 +752,17 @@ struct BgfxResourceEntry
     // the static vb/ib; when a re-upload hash-matches the GPU copy the recreate is skipped.
     uint64_t vbContentHash;
     uint64_t ibContentHash;
+    unsigned char * cpuData;
+    uint32_t cpuSize;
+    bool cpuValid;
+    bool staticEligible;
 };
 
 struct BgfxResourceRegistry
 {
     // id 0 is reserved for kInvalidRenderResource. Allocate starting at 1.
-    std::unordered_map<uint64_t, BgfxResourceEntry> table;
-    uint64_t next_id;
+    std::unordered_map<uint32_t, BgfxResourceEntry> table;
+    uint32_t next_id;
 };
 
 extern BgfxResourceRegistry g_resourceRegistry;

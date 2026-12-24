@@ -94,6 +94,7 @@ static void drawFramerateBar();
 #include "WWLib/registry.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
+#include "WW3D2/RenderBackend.h"
 #include "WW3D2/predlod.h"
 #include "WW3D2/part_emt.h"
 #include "WW3D2/part_ldr.h"
@@ -864,11 +865,9 @@ void W3DDisplay::getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, 
 
 void W3DDisplay::setGamma(Real gamma, Real bright, Real contrast, Bool calibrate)
 {
-#if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
-	// GenOnline @bugfix bobtista 13/12/2026 The bgfx backend changes only the game picture, so a window takes the brightness too.
-#elif defined(GENONLINE)
+#if defined(GENONLINE)
 	// GenOnline @bugfix arcticdolphin 07/12/2026 The D3D9Ex backend changes only the game picture, so a window takes the brightness too.
-	if (m_windowed && !DX8Wrapper::Is_GenOnline_Shader_Gamma())
+	if (m_windowed && !Renderer::Supports_Windowed_Gamma())
 		return;
 #else
 	if (m_windowed)
@@ -886,19 +885,14 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 	const UnsignedInt oldHeight = getHeight();
 	const UnsignedInt oldBitDepth = getBitDepth();
 	const Bool oldWindowed = getWindowed();
-#if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
+#if defined(GENONLINE)
 	// GenOnline @feature arcticdolphin 01/12/2026 The fullscreen mode of settings.client.json comes with every mode change, so it can change while running.
-	const bool oldBorderless = DX8Wrapper::Is_GenOnline_Borderless();
-	DX8Wrapper::Set_GenOnline_Borderless(GenOnlineServicesManager::Settings.Render_UseBorderless());
+	const bool oldBorderless = Renderer::Is_Present_Borderless();
+	Renderer::Set_Present_Borderless(GenOnlineServicesManager::Settings.Render_UseBorderless());
 	// GenOnline @feature arcticdolphin 03/12/2026 A change of the vsync setting reaches the running device through this reset.
-	DX8Wrapper::Set_GenOnline_VSync(GenOnlineServicesManager::Settings.Graphics_VSync());
+	Renderer::Set_Present_VSync(GenOnlineServicesManager::Settings.Graphics_VSync());
 	// GenOnline @feature arcticdolphin 09/12/2026 A change of the antialiasing level reaches the running device through this reset.
-	DX8Wrapper::Set_GenOnline_MSAA(static_cast<D3DMULTISAMPLE_TYPE>(TheGlobalData->m_antiAliasLevel));
-	TheWritableGlobalData->m_antiAliasLevel = static_cast<UnsignedInt>(WW3D::Get_MSAA_Mode());
-#elif defined(GENONLINE)
-	// GenOnline @bugfix bobtista 13/12/2026 The vsync and antialiasing options reach the bgfx device through this mode change.
-	WW3D::Set_Ext_Swap_Interval(GenOnlineServicesManager::Settings.Graphics_VSync() ? 1 : 0);
-	WW3D::Set_MSAA_Mode(static_cast<WW3D::MultiSampleModeEnum>(TheGlobalData->m_antiAliasLevel));
+	Renderer::Set_Present_MSAA_Level(TheGlobalData->m_antiAliasLevel);
 	TheWritableGlobalData->m_antiAliasLevel = static_cast<UnsignedInt>(WW3D::Get_MSAA_Mode());
 #endif
 
@@ -976,8 +970,8 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 	}
 
 	//set back to the original mode.
-#if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
-	DX8Wrapper::Set_GenOnline_Borderless(oldBorderless);
+#if defined(GENONLINE)
+	Renderer::Set_Present_Borderless(oldBorderless);
 #endif
 	WW3D::Set_Device_Resolution(oldWidth, oldHeight, oldBitDepth, oldWindowed, true);
 	Render2DClass::Set_Screen_Resolution(RectClass(0, 0, oldWidth, oldHeight));
@@ -1151,6 +1145,51 @@ static void genOnlineRenderLog(const char *line)
 }
 
 #endif
+#if defined(GGC_RENDER_MULTI_BACKEND)
+// GenOnline @feature bobtista 22/12/2026 A bgfx that cannot create its Direct3D 11 device runs D3D9Ex for this session and keeps render.backend.
+static void genOnlineSelectRenderBackend()
+{
+	GenOnlineRenderBackend backend = GenOnlineServicesManager::Settings.Render_RunningBackend();
+	if (backend == GenOnlineRenderBackend::Bgfx && !Renderer_Bgfx_Preflight())
+	{
+		NetworkLog(ELogVerbosity::LOG_RELEASE, "[RENDER] bgfx found no Direct3D 11 device of feature level 11_0, so this session runs d3d9ex and keeps render.backend");
+		backend = GenOnlineRenderBackend::D3D9Ex;
+	}
+	Renderer_Select_Backend(backend == GenOnlineRenderBackend::Bgfx ? Renderer_Bgfx_Backend() : Renderer_DX8_Backend());
+	GenOnlineServicesManager::Settings.Render_SetSessionBackend(backend);
+}
+
+// GenOnline @feature bobtista 22/12/2026 A bgfx that fails to start retries with D3D9Ex and the present options it needs.
+static Bool genOnlineRetryRenderWithD3D9Ex()
+{
+	GenOnlineSettings &settings = GenOnlineServicesManager::Settings;
+	if (settings.Render_RunningBackend() != GenOnlineRenderBackend::Bgfx)
+	{
+		return FALSE;
+	}
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "[RENDER] bgfx failed to start, so this session runs d3d9ex and keeps render.backend");
+	Renderer_Select_Backend(Renderer_DX8_Backend());
+	settings.Render_SetSessionBackend(GenOnlineRenderBackend::D3D9Ex);
+	GenOnlineServicesManager::TagRenderBackend();
+	Renderer::Set_Present_Device_Options(settings.Render_UseD3D9Ex(), settings.Render_UseBorderless());
+	Renderer::Set_Present_VSync(settings.Graphics_VSync());
+	// GenOnline @feature peterfares 23/12/2026 A D3D9Ex fallback keeps the chosen borderless aspect ratio.
+	if (!TheGlobalData->m_windowed && Renderer::Is_Present_Borderless())
+	{
+		MONITORINFO monitor = {sizeof(MONITORINFO)};
+		::GetMonitorInfo(::MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTOPRIMARY), &monitor);
+		const int monitorW = monitor.rcMonitor.right - monitor.rcMonitor.left;
+		const int monitorH = monitor.rcMonitor.bottom - monitor.rcMonitor.top;
+		int targetW = monitorW;
+		int targetH = monitorH;
+		GenOnlineClientOptions::ComputeBorderlessResolution(monitorW, monitorH, settings.Render_BorderlessAspect(), targetW, targetH);
+		TheWritableGlobalData->m_xResolution = targetW;
+		TheWritableGlobalData->m_yResolution = targetH;
+	}
+	return WW3D::Init( ApplicationHWnd ) == WW3D_ERROR_OK;
+}
+
+#endif
 void W3DDisplay::init()
 {
 
@@ -1168,6 +1207,13 @@ void W3DDisplay::init()
 		return;
 
 	}
+#if defined(GGC_RENDER_MULTI_BACKEND)
+	// GenOnline @feature bobtista 22/12/2026 The render backend is picked before any backend work, and a headless run stays on the D3D8 backend.
+	if (!TheGlobalData->m_headless)
+	{
+		genOnlineSelectRenderBackend();
+	}
+#endif
 	// Override the W3D File system
 	TheW3DFileSystem = NEW W3DFileSystem;
 
@@ -1240,14 +1286,14 @@ void W3DDisplay::init()
 		// GenOnline @feature arcticdolphin 02/12/2026 Render backend lines go to the release log, so a tester log shows device and texture failures.
 		DX8Wrapper::Set_GenOnline_Log(genOnlineRenderLog);
 #endif
-#if defined(GENONLINE) && !defined(GGC_RENDER_BACKEND_BGFX)
+#if defined(GENONLINE)
 		// GenOnline @feature arcticdolphin 22/11/2026 The render settings of settings.client.json pick the Direct3D backend before it starts.
-		DX8Wrapper::Set_GenOnline_Render_Backend(GenOnlineServicesManager::Settings.Render_UseD3D9Ex(), GenOnlineServicesManager::Settings.Render_UseBorderless());
+		Renderer::Set_Present_Device_Options(GenOnlineServicesManager::Settings.Render_UseD3D9Ex(), GenOnlineServicesManager::Settings.Render_UseBorderless());
 		// GenOnline @feature arcticdolphin 03/12/2026 The vsync setting of settings.client.json is in place before the first device is created.
-		DX8Wrapper::Set_GenOnline_VSync(GenOnlineServicesManager::Settings.Graphics_VSync());
+		Renderer::Set_Present_VSync(GenOnlineServicesManager::Settings.Graphics_VSync());
 		// GenOnline @feature arcticdolphin 01/12/2026 Borderless runs at the desktop resolution of its monitor.
 		// GenOnline @feature peterfares 13/12/2026 Borderless may pillarbox or letterbox to the chosen borderless aspect ratio.
-		if (!TheGlobalData->m_windowed && DX8Wrapper::Is_GenOnline_Borderless())
+		if (!TheGlobalData->m_windowed && Renderer::Is_Present_Borderless())
 		{
 			MONITORINFO monitor = {sizeof(MONITORINFO)};
 			::GetMonitorInfo(::MonitorFromWindow(ApplicationHWnd, MONITOR_DEFAULTTOPRIMARY), &monitor);
@@ -1260,19 +1306,20 @@ void W3DDisplay::init()
 			TheWritableGlobalData->m_yResolution = targetH;
 		}
 #endif
-#if defined(GENONLINE) && defined(GGC_RENDER_BACKEND_BGFX)
-		// GenOnline @bugfix bobtista 13/12/2026 The vsync setting is in place before the bgfx device starts, which takes it in its init flags.
-		WW3D::Set_Ext_Swap_Interval(GenOnlineServicesManager::Settings.Graphics_VSync() ? 1 : 0);
-#endif
 #if defined(SAGE_USE_SDL3)
 		// TheSuperHackers @bugfix bobtista 04/12/2026 The bgfx backend takes the SDL window. ApplicationHWnd is the native window on Windows and null when headless.
 		extern SDL_Window *TheSDL3Window;
 		if (WW3D::Init( ApplicationHWnd != nullptr ? (void *)TheSDL3Window : nullptr ) != WW3D_ERROR_OK)
+#elif defined(GGC_RENDER_MULTI_BACKEND)
+		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK && !genOnlineRetryRenderWithD3D9Ex())
 #else
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 #endif
 			throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
 
+#if defined(GGC_RENDER_MULTI_BACKEND)
+genOnlineRenderSetup:
+#endif
 		WW3D::Set_Prelit_Mode( WW3D::PRELIT_MODE_LIGHTMAP_MULTI_PASS );
 		WW3D::Set_Collision_Box_Display_Mask(0x00);	///<set to 0xff to make collision boxes visible
 		WW3D::Enable_Static_Sort_Lists(true);
@@ -1440,6 +1487,12 @@ void W3DDisplay::init()
 				getBitDepth(),
 				getWindowed(),
 				true );
+#if defined(GGC_RENDER_MULTI_BACKEND)
+			if (renderDeviceError != WW3D_ERROR_OK && GenOnlineServicesManager::Settings.Render_RunningBackend() == GenOnlineRenderBackend::Bgfx)
+			{
+				break;
+			}
+#endif
 
 			// TheSuperHackers @info Update the MSAA mode that was set as some GPU's may not support certain levels
 			// Texture filtering must also be updated after render device initialization
@@ -1457,6 +1510,22 @@ void W3DDisplay::init()
 		}
 		while (attempt < 3 && renderDeviceError != WW3D_ERROR_OK);
 
+#if defined(GGC_RENDER_MULTI_BACKEND)
+		// GenOnline @fix bobtista 23/12/2026 A bgfx device that fails to start shuts WW3D down and runs the display setup again with D3D9Ex.
+		if (renderDeviceError != WW3D_ERROR_OK && GenOnlineServicesManager::Settings.Render_RunningBackend() == GenOnlineRenderBackend::Bgfx)
+		{
+			m_2DRender->Reset();
+			delete m_2DRender;
+			m_2DRender = nullptr;
+			WW3D::Shutdown();
+			if (!genOnlineRetryRenderWithD3D9Ex())
+			{
+				WWMath::Shutdown();
+				throw ERROR_INVALID_D3D;
+			}
+			goto genOnlineRenderSetup;
+		}
+#endif
 		if (renderDeviceError != WW3D_ERROR_OK)
 		{
 #else
@@ -2847,12 +2916,7 @@ AGAIN:
 #if defined(GENONLINE)
 				// Sorted geometry is drawn here so that only the Present below is timed as a wait.
 				SortingRendererClass::Flush();
-#if defined(GGC_RENDER_BACKEND_BGFX)
-				// GenOnline @bugfix bobtista 13/12/2026 The bgfx swap interval is 0 without vsync, not the D3D immediate constant.
-				AdaptiveQuality::get().notePresentMode(WW3D::Is_Windowed(), WW3D::Get_Ext_Swap_Interval() != 0);
-#else
-				AdaptiveQuality::get().notePresentMode(WW3D::Is_Windowed(), WW3D::Get_Ext_Swap_Interval() != (long)D3DPRESENT_INTERVAL_IMMEDIATE);
-#endif
+				AdaptiveQuality::get().notePresentMode(WW3D::Is_Windowed(), Renderer::Is_Present_VSync());
 				const long long presentStart = AdaptiveQuality::now();
 #endif
 				// render is all done!
