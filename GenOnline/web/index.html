@@ -14,7 +14,7 @@ body { margin: 0; background: #000; color: #ddd; font: 14px sans-serif; }
 </head>
 <body>
 <div id="setup">
-<p>Choose your Zero Hour and Generals game folders once. The browser keeps a copy in its own storage.</p>
+<p>Choose your Zero Hour and Generals game folders, then press Play. The game reads them in place. Import keeps a copy in the browser storage, so later visits can play without choosing the folders again.</p>
 <label>Zero Hour folder <input type="file" id="zerohour" webkitdirectory></label>
 <label>Generals folder <input type="file" id="generals" webkitdirectory></label>
 <button id="import">Import</button> <button id="play" disabled>Play</button>
@@ -25,6 +25,7 @@ body { margin: 0; background: #000; color: #ddd; font: 14px sans-serif; }
 <canvas id="canvas" width="1024" height="768" tabindex="0"></canvas>
 <canvas id="screen" width="1024" height="768"></canvas>
 </div>
+<script src="picked-folders.js"></script>
 <script>
 const status = document.getElementById('status');
 
@@ -62,6 +63,43 @@ function filesOf(input) {
 	return Array.from(input.files, (file) => ({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file }));
 }
 
+function foldersPicked() {
+	return document.getElementById('zerohour').files.length > 0 && document.getElementById('generals').files.length > 0;
+}
+
+function pickedFiles() {
+	return PickedFolders.mapPicked(filesOf(document.getElementById('zerohour')), filesOf(document.getElementById('generals'))).entries;
+}
+
+function checkPicked() {
+	const paths = (id) => filesOf(document.getElementById(id)).map((entry) => entry.path);
+	return PickedFolders.checkFolders(paths('zerohour'), paths('generals'));
+}
+
+let pickedError = '';
+
+function pickedFilesModule(files) {
+	return {
+		attach(memory, request) {
+			const reader = new Worker('picked-reader.js');
+			reader.onmessage = (event) => {
+				pickedError = event.data.error;
+				console.error(pickedError);
+			};
+			// State 3 stays, so the pending read and every later one fail instead of waiting for a dead worker.
+			reader.onerror = () => {
+				pickedError = 'The picked file reader failed to run.';
+				console.error(pickedError);
+				const words = new Int32Array(memory.buffer);
+				Atomics.store(words, request >> 2, 3);
+				Atomics.notify(words, request >> 2);
+			};
+			reader.postMessage({ memory, request, files: files.map((entry) => entry.file), paths: files.map((entry) => entry.path) });
+			return files.map((entry) => entry.file.size + '\t' + entry.path).join('\n');
+		},
+	};
+}
+
 function importFolder(input, target, keep) {
 	return new Promise((resolve, reject) => {
 		const worker = new Worker('import-worker.js');
@@ -86,6 +124,16 @@ const gameButtons = buttons.slice(1);
 // An import, a replay save or a running game owns the buttons, so a late storage check leaves them alone.
 let busy = false;
 
+// The folder inputs lock too, because the game starts with the folders that were checked before the wait.
+function setBusy(on) {
+	busy = on;
+	document.getElementById('zerohour').disabled = on;
+	document.getElementById('generals').disabled = on;
+	if (on) {
+		buttons.forEach((button) => button.disabled = true);
+	}
+}
+
 // The marker exists only after both folders copied completely, so a cancelled or failed import cannot start the game.
 const importMarker = 'import-complete';
 
@@ -98,16 +146,31 @@ async function hasImport() {
 	}
 }
 
+let stateCheck = 0;
+
 async function showImportState() {
-	const imported = await hasImport();
-	if (busy) {
+	const check = ++stateCheck;
+	let ready = false;
+	let message = '';
+	if (foldersPicked()) {
+		const folders = checkPicked();
+		ready = folders.errors.length === 0;
+		message = folders.errors.join(' ');
+	} else {
+		ready = await hasImport();
+		message = ready ? '' : 'Choose the game folders, or import them, before you play.';
+	}
+	// The folders can change while the storage answers, and the newer check shows its own result.
+	if (busy || check !== stateCheck) {
 		return;
 	}
-	gameButtons.forEach((button) => button.disabled = !imported);
-	if (!imported) {
-		status.textContent = 'Import the game folders before you play.';
-	}
+	gameButtons.forEach((button) => button.disabled = !ready);
+	document.getElementById('import').disabled = foldersPicked() && !ready;
+	status.textContent = message;
 }
+
+document.getElementById('zerohour').onchange = showImportState;
+document.getElementById('generals').onchange = showImportState;
 
 // The game reads replays from its user data folder, which sits under HOME in browser storage.
 const replayFolder = ['home', '.local', 'share', 'Command and Conquer Generals Zero Hour Data', 'Replays'];
@@ -134,8 +197,11 @@ document.getElementById('import').onclick = async () => {
 		status.textContent = 'Choose the Zero Hour folder and the Generals folder first.';
 		return;
 	}
-	busy = true;
-	buttons.forEach((button) => button.disabled = true);
+	if (checkPicked().errors.length > 0) {
+		showImportState();
+		return;
+	}
+	setBusy(true);
 	try {
 		const root = await navigator.storage.getDirectory();
 		await root.removeEntry(importMarker).catch((error) => {
@@ -152,29 +218,33 @@ document.getElementById('import').onclick = async () => {
 		}
 		buttons.forEach((button) => button.disabled = false);
 	} catch (error) {
-		status.textContent = 'Import failed: ' + error.message + '. Import again before you play.';
-		document.getElementById('import').disabled = false;
+		setBusy(false);
+		await showImportState();
+		status.textContent = 'Import failed: ' + error.message + '.';
+		return;
 	}
-	busy = false;
+	setBusy(false);
 };
 
-function start(args) {
-	busy = true;
-	buttons.forEach((button) => button.disabled = true);
+function start(args, files) {
 	document.getElementById('setup').style.display = 'none';
 	fitGame();
 	window.addEventListener('resize', fitGame);
 	let lastError = '';
 	window.Module = {
+		pickedFiles: files ? pickedFilesModule(files) : undefined,
 		canvas: document.getElementById('canvas'),
-		arguments: args,
+		// A fullscreen game asks the browser for fullscreen after the click on Play and then draws at another size than its canvas.
+		arguments: ['-win', '-xres', String(Math.max(window.innerWidth, 800)), '-yres', String(Math.max(window.innerHeight, 600)), ...args],
 		preRun: [() => { ENV.GENONLINE_PRESENT_CHANNEL = presentChannel; }],
 		printErr: (text) => {
 			lastError = text;
 			console.error(text);
 		},
 		onExit: (code) => {
-			const reason = code !== 0 && lastError ? ': ' + lastError : '';
+			window.removeEventListener('resize', fitGame);
+			game.removeAttribute('style');
+			const reason = code !== 0 && (pickedError || lastError) ? ': ' + (pickedError || lastError) : '';
 			status.textContent = 'The game exited with code ' + code + reason + '. Reload the page to play again.';
 			document.getElementById('setup').style.display = '';
 		},
@@ -184,22 +254,57 @@ function start(args) {
 	document.body.appendChild(script);
 }
 
-document.getElementById('play').onclick = () => start(new URLSearchParams(location.search).getAll('arg'));
+// Play reads the first bytes of the key files, so a file that changed or lost access after the pick shows a message instead of a stalled game.
+async function startChecked(args) {
+	setBusy(true);
+	// A linked replay starts on its own, so the folders can change after the last check.
+	if (foldersPicked() && checkPicked().errors.length > 0) {
+		setBusy(false);
+		showImportState();
+		return;
+	}
+	const files = foldersPicked() ? pickedFiles() : null;
+	if (files) {
+		try {
+			for (const entry of PickedFolders.probeEntries(files)) {
+				await entry.file.slice(0, 1).arrayBuffer();
+			}
+		} catch (error) {
+			setBusy(false);
+			await showImportState();
+			status.textContent = 'A chosen file cannot be read, so choose the folders again: ' + error.message + '.';
+			return;
+		}
+	}
+	start(args, files);
+}
+
+// A replay address waits for Play when the page has neither picked nor imported folders yet.
+let pendingReplay = null;
+
+document.getElementById('play').onclick = () => {
+	if (pendingReplay) {
+		pendingReplay();
+		return;
+	}
+	startChecked(new URLSearchParams(location.search).getAll('arg'));
+};
 
 // The data is a file from the picker or a promise of the bytes behind a replay address.
 async function watchReplay(name, data) {
-	busy = true;
-	buttons.forEach((button) => button.disabled = true);
+	setBusy(true);
 	try {
 		await saveReplay(name, await data);
 	} catch (error) {
-		busy = false;
+		// Play starts the game without a replay that does not load.
+		pendingReplay = null;
+		setBusy(false);
 		document.getElementById('import').disabled = false;
 		await showImportState();
 		status.textContent = 'Loading the replay failed: ' + error.message + '.';
 		return;
 	}
-	start(['-replay', name]);
+	startChecked(['-replay', name]);
 }
 
 document.getElementById('replay').onchange = (event) => {
@@ -242,10 +347,6 @@ async function startFromAddress() {
 	if (address === null || busy) {
 		return;
 	}
-	if (!(await hasImport())) {
-		status.textContent = 'Import the game folders, then reload this address to watch the replay.';
-		return;
-	}
 	let url;
 	try {
 		url = new URL(address, location.href);
@@ -253,8 +354,20 @@ async function startFromAddress() {
 		status.textContent = 'The replay address is not a valid address.';
 		return;
 	}
-	status.textContent = 'Loading the replay from ' + url + '.';
-	watchReplay(replayName(url), fetchReplay(url));
+	const watch = () => {
+		status.textContent = 'Loading the replay from ' + url + '.';
+		watchReplay(replayName(url), fetchReplay(url));
+	};
+	// A click on Play during the storage check would start a second game next to the replay.
+	setBusy(true);
+	if (!(await hasImport())) {
+		pendingReplay = watch;
+		setBusy(false);
+		await showImportState();
+		status.textContent = 'Choose the game folders, then press Play to watch the linked replay.';
+		return;
+	}
+	watch();
 }
 
 startFromAddress();
