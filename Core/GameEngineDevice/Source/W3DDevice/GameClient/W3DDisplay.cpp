@@ -1029,14 +1029,6 @@ Bool W3DDisplay::setDisplayMode( UnsignedInt xres, UnsignedInt yres, UnsignedInt
 			if (GenOnlineServicesManager::Settings.Render_UseBorderless())
 			{
 				SetGameBorderlessMode(modeW, modeH);
-#if defined(GGC_HAS_BGFX)
-				// GenOnline @feature peterfares 23/12/2026 A bgfx borderless mode change keeps the size the caller passed.
-				if (GenOnlineServicesManager::Settings.Render_RunningBackend() != GenOnlineRenderBackend::Bgfx)
-#endif
-				{
-					xres = (UnsignedInt)modeW;
-					yres = (UnsignedInt)modeH;
-				}
 			}
 			else
 #endif
