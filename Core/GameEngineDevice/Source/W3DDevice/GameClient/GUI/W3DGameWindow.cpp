@@ -600,6 +600,10 @@ Int W3DGameWindow::winSetText( UnicodeString newText )
 	GameWindow::winSetText( newText );
 
 	// rebuild the sentence in our text renderer
+#if defined(GENONLINE)
+	// GenOnline @bugfix arcticdolphin 25/12/2026 A gadget draws its text through its display string and never renders this one, so the surfaces of every earlier text stayed pending for the life of the window.
+	m_textRenderer.Reset();
+#endif
 	m_textRenderer.Build_Sentence( m_instData.getText().str(),nullptr, nullptr );
 
 	// this is a visual change
