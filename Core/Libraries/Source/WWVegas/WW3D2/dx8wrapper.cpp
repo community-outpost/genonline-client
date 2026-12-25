@@ -302,7 +302,8 @@ void DX8Wrapper::Apply_GenOnline_VSync()
 		return;
 	}
 	_PresentParameters.SwapEffect = D3DSWAPEFFECT_DISCARD;
-	_PresentParameters.FullScreen_PresentationInterval = (GenOnlineVSync && !IsWindowed) ? D3DPRESENT_INTERVAL_DEFAULT : D3DPRESENT_INTERVAL_IMMEDIATE;
+	// D3D8 rejects any other interval in a window, where the discard swap does not wait anyway.
+	_PresentParameters.FullScreen_PresentationInterval = (GenOnlineVSync || IsWindowed) ? D3DPRESENT_INTERVAL_DEFAULT : D3DPRESENT_INTERVAL_IMMEDIATE;
 }
 
 void DX8Wrapper::Set_GenOnline_MSAA(D3DMULTISAMPLE_TYPE mode)
