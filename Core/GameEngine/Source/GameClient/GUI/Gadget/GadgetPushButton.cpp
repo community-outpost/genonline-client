@@ -527,7 +527,9 @@ WindowMsgHandledType GadgetPushButtonSystem( GameWindow *window, UnsignedInt msg
 			const UnicodeString &text = *(UnicodeString*)mData1;
 			for( Int i = 0; i < text.getLength(); ++i )
 				label.concat( (WideChar)towupper( text.getCharAt( i ) ) );
-			window->winSetText( label );
+			// GenOnline @bugfix arcticdolphin 25/12/2026 Callers that compare their own text before setting it never match the capitals, so the unchanged label is left alone here: setting a text rebuilds its surface.
+			if( window->winGetText() != label )
+				window->winSetText( label );
 #else
 			window->winSetText( *(UnicodeString*)mData1 );
 #endif
