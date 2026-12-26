@@ -215,7 +215,8 @@ bgfx::TextureFormat::Enum TranslateWW3DFormat(WW3DFormat fmt)
             // Legacy ARGB is stored as 0xAARRGGBB which on little-endian
             // memory is BB GG RR AA - matches bgfx BGRA8 byte order.
             return bgfx::TextureFormat::BGRA8;
-        case WW3D_FORMAT_R5G6B5:    return bgfx::TextureFormat::R5G6B5;
+        // GenOnline @bugfix arcticdolphin 26/12/2026 The names of bgfx start at the low bits, so its B5G6R5 is the R5G6B5 of Direct3D.
+        case WW3D_FORMAT_R5G6B5:    return bgfx::TextureFormat::B5G6R5;
         case WW3D_FORMAT_A1R5G5B5:  return bgfx::TextureFormat::BGR5A1;
         case WW3D_FORMAT_A4R4G4B4:  return bgfx::TextureFormat::BGRA4;
         case WW3D_FORMAT_A8:        return bgfx::TextureFormat::A8;
@@ -324,7 +325,7 @@ static unsigned GetBytesPerPixel(bgfx::TextureFormat::Enum bgfxFmt)
     switch (bgfxFmt)
     {
         case bgfx::TextureFormat::BGRA4:
-        case bgfx::TextureFormat::R5G6B5:
+        case bgfx::TextureFormat::B5G6R5:
         case bgfx::TextureFormat::BGR5A1:
             return 2;
         case bgfx::TextureFormat::A8:
