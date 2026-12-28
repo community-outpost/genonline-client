@@ -94,7 +94,8 @@ static inline Real W3DWater_GetShoreAlpha(Real x, Real y, Real waterZ)
 
 	const Real fadeDepth = TheWaterTransparency->m_transparentWaterDepth * 0.75f;
 	const Real alpha = WWMath::Clamp(depth / fadeDepth, 0.0f, 1.0f);
-	return alpha * alpha * (3.0f - 2.0f * alpha);
+	// GenOnline @bugfix arcticdolphin 28/12/2026 Deep standing water keeps the opacity limit of the map.
+	return WWMath::Min(alpha * alpha * (3.0f - 2.0f * alpha), TheWaterTransparency->m_minWaterOpacity);
 }
 
 #define MIPMAP_BUMP_TEXTURE
