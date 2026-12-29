@@ -2004,11 +2004,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
   }
 
 #if defined(GENONLINE)
+	GenOnlineGameplayFixesRefresh();
 	checkForDuplicateColors(game);
 #else
-#if defined(GENONLINE)
-	GenOnlineGameplayFixesRefresh();
-#endif
 	checkForDuplicateColors( TheGameInfo );
 #endif
 
