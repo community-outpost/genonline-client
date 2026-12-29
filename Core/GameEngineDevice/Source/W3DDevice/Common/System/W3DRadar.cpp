@@ -886,6 +886,9 @@ W3DRadar::W3DRadar()
 	m_textureHeight = RADAR_CELL_HEIGHT;
 
 	m_reconstructViewBox = TRUE;
+#if defined(GENONLINE)
+	m_lastOverlayStep = ~0u;
+#endif
 
 	for( Int i = 0; i < 4; i++ )
 	{
@@ -1031,6 +1034,11 @@ void W3DRadar::reset()
 	// don't call Clear(); that wips to transparent. do this instead.
 	//gs Dude, it's called CLEARshroud.  It needs to clear the shroud.
 	clearShroud();
+
+#if defined(GENONLINE)
+	// The cleared overlay is drawn again on the next frame.
+	m_lastOverlayStep = ~0u;
+#endif
 
 }
 
@@ -1506,11 +1514,10 @@ void W3DRadar::draw( Int pixelX, Int pixelY, Int width, Int height )
 #if defined(GENONLINE)
 	// GenOnline @bugfix arcticdolphin 19/12/2026 The overlay refreshes on the base frame rhythm of the logic, so a higher frame rate does not refresh it more often.
 	// A drawn frame can skip logic frames, so the refresh follows the step and not an exact frame number.
-	static UnsignedInt lastOverlayStep = ~0u;
 	const UnsignedInt overlayStep = TheGameLogic->getFrame() / (OVERLAY_REFRESH_RATE * LOGICFRAMES_PER_BASEFRAME);
-	if( overlayStep != lastOverlayStep )
+	if( overlayStep != m_lastOverlayStep )
 	{
-		lastOverlayStep = overlayStep;
+		m_lastOverlayStep = overlayStep;
 		updateObjectTexture(m_overlayTexture);
 	}
 #else
