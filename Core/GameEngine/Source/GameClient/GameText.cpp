@@ -342,10 +342,11 @@ void GameTextManager::init()
 	}
 #endif
 
-	// GenOnline @feature arcticdolphin 27/09/2026 Load every *.str and *.csf in data\<Language>\ and data\ before the string file. The first file to define a label wins.
 	StringInfoVec merged;
 	LabelSet labels;
 
+#if defined(GENONLINE)
+	// GenOnline @feature arcticdolphin 27/09/2026 Load every *.str and *.csf in data\<Language>\ and data\ before the string file. The first file to define a label wins.
 	AsciiString languageDir;
 	languageDir.format( "data\\%s\\", GetRegistryLanguage().str() );
 	StringFileList languageFiles, neutralFiles;
@@ -363,6 +364,7 @@ void GameTextManager::init()
 	{
 		mergeStringFile( *it, merged, labels, TRUE );
 	}
+#endif
 
 	// Generals.str replaces generals.csf if it loads.
 	if ( !m_useStringFile || !mergeStringFile( AsciiString( g_strFile ), merged, labels ) )
