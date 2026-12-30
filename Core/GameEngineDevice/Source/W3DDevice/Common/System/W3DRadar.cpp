@@ -1036,7 +1036,7 @@ void W3DRadar::reset()
 	clearShroud();
 
 #if defined(GENONLINE)
-	// The cleared overlay is drawn again on the next frame.
+	// GenOnline @bugfix arcticdolphin 29/12/2026 The cleared overlay is drawn again on the next frame, because the refresh waits for the next overlay step.
 	m_lastOverlayStep = ~0u;
 #endif
 

@@ -1297,8 +1297,9 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 
 	m_isFirstPos = true;
 #if defined(GENONLINE)
-	m_emittedHalfStep = FALSE;
-	m_isShroudedAtStep = FALSE;
+	m_halfStepBurstLeft = -1;
+	// The first particle step finds out whether the parent is visible, and no half step emits before that.
+	m_isShroudedAtStep = TRUE;
 #endif
 	m_template = sysTemplate;
 	m_systemID = id;
@@ -2255,11 +2256,8 @@ void ParticleSystem::updateHalfStep()
 
 	Int count = REAL_TO_INT(m_burstCount.getValue());
 	count *= m_countCoeff;
-	if (count / 2 == 0)
-		return;
-
 	emitParticleBurst(count / 2, getPriority());
-	m_emittedHalfStep = TRUE;
+	m_halfStepBurstLeft = count - count / 2;
 }
 
 #endif
@@ -2324,8 +2322,8 @@ Bool ParticleSystem::update( Int localPlayerIndex  )
 	//
 	updateTransform();
 #if defined(GENONLINE)
-	const Bool emittedHalfStep = m_emittedHalfStep;
-	m_emittedHalfStep = FALSE;
+	const Int halfStepBurstLeft = m_halfStepBurstLeft;
+	m_halfStepBurstLeft = -1;
 #endif
 
 	//
@@ -2348,10 +2346,10 @@ Bool ParticleSystem::update( Int localPlayerIndex  )
 					count *= m_countCoeff;
 
 #if defined(GENONLINE)
-					// The half step already emitted the first half of this burst.
-					if (emittedHalfStep)
+					// The half step already chose the size of this burst and emitted its first half.
+					if (halfStepBurstLeft >= 0)
 					{
-						count -= count / 2;
+						count = halfStepBurstLeft;
 					}
 					emitParticleBurst(count, priority);
 #else
@@ -3499,6 +3497,8 @@ void ParticleSystemManager::update()
 		if (!m_tookHalfStep && TheGameLogic->getFrame() % LOGICFRAMES_PER_BASEFRAME != 0)
 		{
 			m_tookHalfStep = TRUE;
+			// Particles born now must not integrate the time before their birth.
+			drawUpToPhase((Real)(TheGameLogic->getFrame() % LOGICFRAMES_PER_BASEFRAME) / LOGICFRAMES_PER_BASEFRAME);
 			for (ParticleSystem *sys : m_allParticleSystemList)
 			{
 				sys->updateHalfStep();
@@ -3610,6 +3610,12 @@ void ParticleSystemManager::draw()
 #else
 	const Real logicFramePhase = TheFramePacer->getLogicFramePhase();
 #endif
+	drawUpToPhase(logicFramePhase);
+}
+
+// ------------------------------------------------------------------------------------------------
+void ParticleSystemManager::drawUpToPhase( Real logicFramePhase )
+{
 	if (logicFramePhase > m_drawnLogicFramePhase)
 	{
 		const Real timeScale = logicFramePhase - m_drawnLogicFramePhase;
