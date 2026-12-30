@@ -1637,6 +1637,8 @@ static GameWindow *buttonEditLobby = nullptr;
 static GameWindow *staticTextGameName = nullptr;
 // The observer setting the army lists were last filled for, or -1 before the first fill.
 static Int s_armyListsObservers = -1;
+// The army limit the army lists were last filled for, or -1 before the first fill.
+static Int s_armyListsLimited = -1;
 // The lobby settings the last update showed, so a player who is not the host reads each change the host makes in the chat.
 struct LobbySettingsSeen
 {
@@ -2025,7 +2027,8 @@ void GenOnlineDisplayGameOptions()
   }
 
   Bool oldFactionsOnly = theGame->oldFactionsOnly();
-  const Bool factionsChanged = GadgetCheckBoxIsChecked(checkBoxLimitArmies) != oldFactionsOnly;
+  // The click of the host sets the check box before the lobby has the new limit, so the check box alone does not show that the lists are old.
+  const Bool factionsChanged = GadgetCheckBoxIsChecked(checkBoxLimitArmies) != oldFactionsOnly || s_armyListsLimited != (oldFactionsOnly ? 1 : 0);
   const Bool observersChanged = s_armyListsObservers != (theGame->getAllowObservers() ? 1 : 0);
   // The army lists can already match a lobby that allows observers when the screen opens, so the check box follows the lobby on its own.
   if (checkBoxAllowObservers != nullptr && GadgetCheckBoxIsChecked(checkBoxAllowObservers) != theGame->getAllowObservers())
@@ -2044,6 +2047,7 @@ void GenOnlineDisplayGameOptions()
     }
     syncingOptions = FALSE;
     s_armyListsObservers = theGame->getAllowObservers() ? 1 : 0;
+    s_armyListsLimited = oldFactionsOnly ? 1 : 0;
     // Repopulate the lists of available armies, since the old list is now wrong
     for (Int i = 0; i < GenOnlineSetupSlots(); i++)
     {
@@ -2981,6 +2985,7 @@ void GenOnlineInitGameGadgets()
 		handlePlayerTemplateSelection(i, true);
 	}
 	s_armyListsObservers = theGameInfo->getAllowObservers() ? 1 : 0;
+	s_armyListsLimited = theGameInfo->oldFactionsOnly() ? 1 : 0;
 }
 
 void GenOnlineDeinitGameGadgets()
@@ -2991,6 +2996,7 @@ void GenOnlineDeinitGameGadgets()
 	buttonEditLobby = nullptr;
 	staticTextGameName = nullptr;
 	s_armyListsObservers = -1;
+	s_armyListsLimited = -1;
 	s_settingsSeen.valid = FALSE;
 	s_pendingColor.pending = FALSE;
 	s_pendingFaction.pending = FALSE;
