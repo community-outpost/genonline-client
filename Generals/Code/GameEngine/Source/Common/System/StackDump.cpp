@@ -448,6 +448,18 @@ void WriteStackLine(void*address, void (*callback)(const char*))
 }
 
 
+#if defined(_M_X64) || defined(__x86_64__)
+// GenOnline @fix bobtista 23/12/2026 A 64 bit exception context walks as it is, because the DWORD registers of StackDumpFromContext cut addresses above 4 GiB.
+static void StackDumpFromExceptionContext(const CONTEXT* exceptionContext)
+{
+	if (!InitSymbolInfo())
+		return;
+
+	CONTEXT context = *exceptionContext;
+	MakeStackTrace(context, 0, StackDumpDefaultHandler);
+}
+#endif
+
 //*****************************************************************************
 //*****************************************************************************
 void DumpExceptionInfo( unsigned int u, EXCEPTION_POINTERS* e_info )
@@ -575,7 +587,7 @@ void DumpExceptionInfo( unsigned int u, EXCEPTION_POINTERS* e_info )
 	// register dump truncates the 64-bit IP only for the legacy StackDumpFromContext call (the real
 	// x64 walk uses RtlCaptureContext/StackWalk64 above), the dump itself prints the full registers.
 #if defined(_M_X64) || defined(__x86_64__)
-	StackDumpFromContext((DWORD)context->Rip, (DWORD)context->Rsp, (DWORD)context->Rbp, nullptr);
+	StackDumpFromExceptionContext(context);
 
 	/*
 	** Dump the registers.
