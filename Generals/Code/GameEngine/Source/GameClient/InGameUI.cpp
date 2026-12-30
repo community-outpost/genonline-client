@@ -6226,7 +6226,8 @@ void InGameUI::drawPingWheel()
 
 	// a click means the player is giving an order, not pinging, and Alt+Tab takes the focus away with the key still down
 	const MouseIO* mouse = TheMouse->getMouseStatus();
-	if (mouse->leftState == MBS_Down || mouse->rightState == MBS_Down || mouse->middleState == MBS_Down
+	// GenOnline @bugfix arcticdolphin 31/12/2026 A left click on the shown wheel picks a wedge, and this draw runs before the click is handled.
+	if ((mouse->leftState == MBS_Down && !isPingWheelVisible()) || mouse->rightState == MBS_Down || mouse->middleState == MBS_Down
 		|| (TheGameEngine != nullptr && !TheGameEngine->isActive()))
 	{
 		if (!m_pingWheelCancelled && m_pingWheelHighlighted >= 0)
