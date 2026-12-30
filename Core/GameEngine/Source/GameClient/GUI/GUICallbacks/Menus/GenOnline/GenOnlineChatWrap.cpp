@@ -566,12 +566,14 @@ void GenOnlineDrawChatListTranslatedIcons(GameWindow *list)
 		const Int rowHeight = data->listData[row].height + 1;
 		const Int rowTop = rowY;
 		rowY += rowHeight;
-		if (rowTop < top || rowTop + font->height > bottom || !GenOnlineHasTranslatedLineMark(GadgetListBoxGetText(list, row, 0)))
+		// The mark is at the end of the message, so the icon belongs to the last line of a wrapped row.
+		const Int lineTop = rowTop + std::max(0, data->listData[row].height - font->height);
+		if (lineTop < top || lineTop + font->height > bottom || !GenOnlineHasTranslatedLineMark(GadgetListBoxGetText(list, row, 0)))
 		{
 			continue;
 		}
 		// the kit glyph is white and takes the muted colour of the chat at part strength, so it reads as a hint
-		GenOnlineDrawChatTranslatedIcon(iconX, rowTop + (font->height - size) / 2, size, iconColor);
+		GenOnlineDrawChatTranslatedIcon(iconX, lineTop + (font->height - size) / 2, size, iconColor);
 	}
 }
 
