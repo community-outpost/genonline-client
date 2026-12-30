@@ -165,12 +165,46 @@ WindowTranslator::~WindowTranslator()
 {
 }
 
+#if defined(GENONLINE)
+extern void GenOnlineClickPingWheel();
+static Bool s_pingWheelClickHeld = FALSE;
+
+// GenOnline @feature arcticdolphin 20/12/2026 A left click on the shown ping wheel belongs to the wheel up to its release, so neither the window under the wheel nor the world takes it.
+static Bool takePingWheelClick( GameMessage::Type type )
+{
+	switch( type )
+	{
+		case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN:
+		case GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK:
+			s_pingWheelClickHeld = TheInGameUI != nullptr && TheInGameUI->isPingWheelVisible();
+			if( s_pingWheelClickHeld )
+				GenOnlineClickPingWheel();
+			return s_pingWheelClickHeld;
+		case GameMessage::MSG_RAW_MOUSE_LEFT_DRAG:
+			return s_pingWheelClickHeld;
+		case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP:
+		{
+			const Bool held = s_pingWheelClickHeld;
+			s_pingWheelClickHeld = FALSE;
+			return held;
+		}
+		default:
+			return FALSE;
+	}
+}
+#endif
+
 // WindowTranslator ===========================================================
 /** Window translator that monitors raw input messages on the stream and
 	* acts on anything relevant to the windowing system */
 //=============================================================================
 GameMessageDisposition WindowTranslator::translateGameMessage(const GameMessage *msg)
 {
+#if defined(GENONLINE)
+	if( takePingWheelClick( msg->getType() ) )
+		return DESTROY_MESSAGE;
+#endif
+
 	GameMessageDisposition disp = KEEP_MESSAGE;
 	Bool forceKeepMessage = FALSE;
 	WinInputReturnCode returnCode = WIN_INPUT_NOT_USED;

@@ -6281,7 +6281,7 @@ void InGameUI::drawPingWheel()
 		}
 	}
 
-	// A line from the hub to the cursor shows the pick, gold while it is on a wedge.
+	// GenOnline @feature arcticdolphin 20/12/2026 The line to the cursor turns gold on a wedge, so the pick is clear before the click.
 	{
 		const ICoord2D& mousePos = TheMouse->getMouseStatus()->pos;
 		const Real dx = (Real)(mousePos.x - cx);
@@ -6297,7 +6297,7 @@ void InGameUI::drawPingWheel()
 		}
 	}
 
-	// A cross in the hub shows that a click or a release there dismisses the wheel, gold while the cursor is on it.
+	// GenOnline @feature arcticdolphin 20/12/2026 The cross in the hub shows that a click or a release there dismisses the wheel.
 	{
 		static const Real CROSS_HALF = 0.11f;
 		const Int half = REAL_TO_INT(CROSS_HALF * PING_WHEEL_RADIUS);

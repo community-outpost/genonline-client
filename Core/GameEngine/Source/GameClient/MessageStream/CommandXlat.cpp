@@ -1147,6 +1147,10 @@ static Bool takeSyntheticCapsEvent()
 
 static void restoreCapsLock()
 {
+	// The key events of the undo press only come back while no modifier is held, so the undo waits for noteCapsLock until then.
+	if (((GetAsyncKeyState(VK_CONTROL) | GetAsyncKeyState(VK_SHIFT) | GetAsyncKeyState(VK_MENU)) & 0x8000) != 0)
+		return;
+
 	s_capsPressOwned = FALSE;
 	if (((GetKeyState(VK_CAPITAL) & 0x0001) != 0) == s_capsLockWasOn)
 		return;
