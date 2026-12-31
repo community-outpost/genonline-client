@@ -287,9 +287,17 @@ UnicodeString GenOnlineBreakLongWords(GameWindow *list, const UnicodeString &tex
 
 	DisplayString *measure = TheDisplayStringManager->newDisplayString();
 	measure->setFont(list->winGetFont());
+	const UnicodeString result = GenOnlineBreakLongWords(text, limit, [measure](const UnicodeString &piece) { return textWidth(measure, piece); });
+	TheDisplayStringManager->freeDisplayString(measure);
+	return result;
+}
+
+UnicodeString GenOnlineBreakLongWords(const UnicodeString &text, Int maxWidth, const GenOnlineMeasureText &measure)
+{
 	UnicodeString result;
 	UnicodeString piece;
 	const Int length = text.getLength();
+	const Int markStart = GenOnlineHasTranslatedLineMark(text) ? length - GenOnlineTranslatedLineMark().getLength() : -1;
 	Int i = 0;
 	while (i < length)
 	{
@@ -320,8 +328,22 @@ UnicodeString GenOnlineBreakLongWords(GameWindow *list, const UnicodeString &tex
 				j += span - 1;
 				continue;
 			}
+			// The mark of a translated line moves to the next line as a whole.
+			if (j == markStart)
+			{
+				UnicodeString marked = piece;
+				marked.concat(GenOnlineTranslatedLineMark());
+				if (!piece.isEmpty() && measure(marked) > maxWidth)
+				{
+					result.concat(piece);
+					result.concat(L' ');
+					marked = GenOnlineTranslatedLineMark();
+				}
+				piece = marked;
+				break;
+			}
 			piece.concat(text.getCharAt(j));
-			if (piece.getLength() > 1 && textWidth(measure, piece) > limit)
+			if (piece.getLength() > 1 && measure(piece) > maxWidth)
 			{
 				piece.removeLastChar();
 				result.concat(piece);
@@ -333,7 +355,6 @@ UnicodeString GenOnlineBreakLongWords(GameWindow *list, const UnicodeString &tex
 		result.concat(piece);
 		i = end;
 	}
-	TheDisplayStringManager->freeDisplayString(measure);
 	return result;
 }
 
