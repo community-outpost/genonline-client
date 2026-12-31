@@ -270,9 +270,10 @@ bool GenOnlineAuthInterface::SelectDefaultAccount()
 	return true;
 }
 
-bool GenOnlineAuthInterface::SetSelectedServer(const GenOnlineAccounts::ServerChoice& server, std::string& error)
+bool GenOnlineAuthInterface::SaveConnection(const ServiceConnectionSettings& connection, std::string& error)
 {
 	error.clear();
+	const GenOnlineAccounts::ServerChoice server = GenOnlineAccounts::ServerOf(connection);
 	GenOnlineAccounts::ServerChoice normalized = server;
 	if (normalized.mode == "custom" && !ServiceConnection::NormalizeCustomEndpoint(server.address, normalized.address, error))
 	{
@@ -284,7 +285,7 @@ bool GenOnlineAuthInterface::SetSelectedServer(const GenOnlineAccounts::ServerCh
 	}
 	if (m_selectedAccountId == 0)
 	{
-		if (!ApplyServer(normalized, error))
+		if (!GenOnlineServicesManager::Settings.Network_SaveConnectionSettings(connection, error))
 		{
 			return false;
 		}
@@ -299,7 +300,7 @@ bool GenOnlineAuthInterface::SetSelectedServer(const GenOnlineAccounts::ServerCh
 	}
 	if (account->server == normalized)
 	{
-		return ApplyServer(normalized, error);
+		return GenOnlineServicesManager::Settings.Network_SaveConnectionSettings(connection, error);
 	}
 	if (IsLoggedIn())
 	{
@@ -311,7 +312,7 @@ bool GenOnlineAuthInterface::SetSelectedServer(const GenOnlineAccounts::ServerCh
 	const bool bRevoke = account->server == GenOnlineAccounts::ServerOf(GenOnlineServicesManager::Settings.Network_GetConnectionSettings())
 		&& !strOrigin.empty() && !strRefreshToken.empty();
 	// The settings go first, so a failed save leaves the account and its login as they are.
-	if (!ApplyServer(normalized, error))
+	if (!GenOnlineServicesManager::Settings.Network_SaveConnectionSettings(connection, error))
 	{
 		return false;
 	}
@@ -701,6 +702,8 @@ std::string GenOnlineAuthInterface::ServiceOrigin()
 void GenOnlineAuthInterface::BeginLoginOnSelectedRoute()
 {
 	const int loginAttempt = ++m_loginAttempt;
+	// A refresh that is still running then keeps its tokens through KeepLateTokens.
+	m_pSignIn->Cancel();
 	AbandonRefresh();
 	if (ServiceOrigin().empty())
 	{
@@ -721,6 +724,12 @@ void GenOnlineAuthInterface::BeginLoginOnSelectedRoute()
 	}
 
 	m_loginStage = ELoginStage::SavedLogin;
+	if (m_pSignIn->IsRefreshing(m_strRefreshToken))
+	{
+		NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: An earlier refresh of this saved login is not answered yet, waiting for it");
+		m_loginAwaitingRefresh = loginAttempt;
+		return;
+	}
 	m_pSignIn->Refresh(ServiceOrigin(), m_strRefreshToken, [this, loginAttempt](const GenOnlineSignIn::Result& result)
 		{
 			if (loginAttempt != m_loginAttempt)
@@ -1190,6 +1199,17 @@ void GenOnlineAuthInterface::AbandonRefresh()
 void GenOnlineAuthInterface::Tick()
 {
 	m_pSignIn->Tick();
+
+	// The answer may have replaced the saved token, so the login starts over and reads it again.
+	if (m_loginAwaitingRefresh != -1 && (m_loginAwaitingRefresh != m_loginAttempt || !m_pSignIn->IsRefreshing(m_strRefreshToken)))
+	{
+		const bool bWanted = m_loginAwaitingRefresh == m_loginAttempt;
+		m_loginAwaitingRefresh = -1;
+		if (bWanted)
+		{
+			BeginLoginOnSelectedRoute();
+		}
+	}
 
 	// A connection that failed while the login finishes ends the login in the sign-in dialog, which has no teardown check of its own.
 	GenOnlineServicesManager* pManager = GenOnlineServicesManager::GetInstance();

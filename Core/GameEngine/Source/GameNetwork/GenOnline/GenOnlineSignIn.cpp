@@ -342,7 +342,7 @@ void GenOnlineSignIn::Refresh(const std::string& origin, const std::string& refr
 	m_viaBrowser = false;
 	WithDiscovery(origin, attempt, [this, attempt, refreshToken, lateTokens]()
 		{
-			PostTokenForm(RefreshTokenForm(GENONLINE_CLIENT_ID, refreshToken), attempt, lateTokens);
+			PostTokenForm(RefreshTokenForm(GENONLINE_CLIENT_ID, refreshToken), attempt, refreshToken, lateTokens);
 		});
 }
 
@@ -437,7 +437,7 @@ void GenOnlineSignIn::Tick()
 
 void GenOnlineSignIn::WithDiscovery(const std::string& origin, int attempt, std::function<void()> next)
 {
-	if (!origin.empty() && origin == m_discoveredOrigin)
+	if (!origin.empty() && origin == m_discoveredOrigin && !m_discoverAgain)
 	{
 		next();
 		return;
@@ -480,6 +480,7 @@ void GenOnlineSignIn::Discover(const std::string& origin, const std::vector<std:
 				configuration.device_authorization_endpoint = ServiceConnection::ThroughSignInHost(configuration.device_authorization_endpoint, issuer, host);
 				m_discovery = configuration;
 				m_discoveredOrigin = origin;
+				m_discoverAgain = false;
 				next();
 				return;
 			}
@@ -573,6 +574,7 @@ void GenOnlineSignIn::RequestDeviceCode(int attempt, DeviceCodeFn codeReady)
 	GenOnlineServicesManager::GetInstance()->GetHTTPManager()->SendPOSTRequest(m_discovery.device_authorization_endpoint.c_str(), EIPProtocolVersion::DONT_CARE, headers, body.c_str(),
 		[this, attempt, codeReady, origin](bool bSuccess, int statusCode, std::string strBody, HTTPRequest*)
 		{
+			m_discoverAgain |= ShouldDiscoverAgain(bSuccess, statusCode);
 			if (attempt != m_attempt)
 			{
 				return;
@@ -650,6 +652,7 @@ void GenOnlineSignIn::PollDevice(int attempt)
 	GenOnlineServicesManager::GetInstance()->GetHTTPManager()->SendPOSTRequest(m_discovery.token_endpoint.c_str(), EIPProtocolVersion::DONT_CARE, headers, body.c_str(),
 		[this, attempt](bool bSuccess, int statusCode, std::string strBody, HTTPRequest*)
 		{
+			m_discoverAgain |= ShouldDiscoverAgain(bSuccess, statusCode);
 			if (attempt != m_attempt)
 			{
 				return;
@@ -702,7 +705,7 @@ static bool ParseTokens(const std::string& body, TokenResponse& tokens)
 }
 
 // A public client sends no secret, and the session token never goes to the token endpoint.
-void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt, LateTokensFn lateTokens)
+void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt, const std::string& refreshToken, LateTokensFn lateTokens)
 {
 	if (attempt != m_attempt)
 	{
@@ -711,17 +714,19 @@ void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt, LateTok
 	std::map<std::string, std::string> headers;
 	headers["Content-Type"] = "application/x-www-form-urlencoded";
 	const std::string body = EncodeForm(form);
-	if (lateTokens != nullptr)
+	if (!refreshToken.empty())
 	{
-		++m_refreshesInFlight;
+		m_refreshTokensInFlight.insert(refreshToken);
 	}
 	GenOnlineServicesManager::GetInstance()->GetHTTPManager()->SendPOSTRequest(m_discovery.token_endpoint.c_str(), EIPProtocolVersion::DONT_CARE, headers, body.c_str(),
-		[this, attempt, lateTokens](bool bSuccess, int statusCode, std::string strBody, HTTPRequest*)
+		[this, attempt, refreshToken, lateTokens](bool bSuccess, int statusCode, std::string strBody, HTTPRequest*)
 		{
-			if (lateTokens != nullptr)
+			const auto spent = m_refreshTokensInFlight.find(refreshToken);
+			if (spent != m_refreshTokensInFlight.end())
 			{
-				--m_refreshesInFlight;
+				m_refreshTokensInFlight.erase(spent);
 			}
+			m_discoverAgain |= ShouldDiscoverAgain(bSuccess, statusCode);
 			if (attempt != m_attempt)
 			{
 				TokenResponse tokens;

@@ -817,4 +817,10 @@ inline int NextDeviceInterval(int intervalSeconds, DevicePollAction action)
 	return intervalSeconds + DEVICE_SLOW_DOWN_SECONDS;
 }
 
+// A server that did not answer or failed may be a mirror that went down, so the next sign-in looks for one that answers.
+inline bool ShouldDiscoverAgain(bool transportOk, int statusCode)
+{
+	return !transportOk || statusCode >= 500;
+}
+
 } // namespace GenOnlineRealtime

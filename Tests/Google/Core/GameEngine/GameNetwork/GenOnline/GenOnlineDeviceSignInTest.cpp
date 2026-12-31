@@ -157,3 +157,11 @@ TEST(GenOnlineDeviceSignIn, TheTokensEndThePoll)
 	EXPECT_EQ(result.tokens.refresh_token, "r");
 	EXPECT_EQ(DecideDevicePoll(true, 200, R"({"access_token":"a","token_type":"Bearer","expires_in":900,"scope":"openid"})").action, DevicePollAction::Failed);
 }
+
+TEST(GenOnlineDeviceSignIn, OnlyAFailedServerIsDiscoveredAgain)
+{
+	EXPECT_TRUE(ShouldDiscoverAgain(false, 0));
+	EXPECT_TRUE(ShouldDiscoverAgain(true, 502));
+	EXPECT_FALSE(ShouldDiscoverAgain(true, 200));
+	EXPECT_FALSE(ShouldDiscoverAgain(true, 400));
+}

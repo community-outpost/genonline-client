@@ -993,9 +993,7 @@ void saveConnection(Bool test)
 		return;
 	}
 	s_dialog.connectionTested = FALSE;
-	// The server goes first, so a login of the old server is revoked while the route still leads there.
-	if ((s_dialog.showServer && !pAuth->SetSelectedServer(GenOnlineAccounts::ServerOf(edited), error))
-		|| !GenOnlineServicesManager::Settings.Network_SaveConnectionSettings(edited, error))
+	if (!(s_dialog.showServer ? pAuth->SaveConnection(edited, error) : GenOnlineServicesManager::Settings.Network_SaveConnectionSettings(edited, error)))
 	{
 		GadgetStaticTextSetText(s_dialog.connectionNote, wide(error));
 		return;
@@ -1288,10 +1286,10 @@ void GenOnlineSignInDialogShowCheckFailed(UnicodeString title, UnicodeString mes
 	GenOnlineAuthInterface *pAuth = auth();
 	if (pAuth != nullptr && !s_dialog.versionPending)
 	{
-		s_dialog.versionPending = TRUE;
-		pAuth->SelectDefaultAccount();
+		s_dialog.versionPending = pAuth->SelectDefaultAccount();
 	}
-	showError(title, message, closeFunc, TRUE);
+	// Without the server of the default account a retry would sign in a new account.
+	showError(title, message, closeFunc, s_dialog.versionPending);
 }
 
 void GOSignInDialogBeginSignIn(void)

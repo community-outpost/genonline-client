@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -88,7 +89,9 @@ public:
 	// lateTokens runs instead of done when the tokens arrive after Cancel, because the old refresh token is spent by then.
 	void Refresh(const std::string& origin, const std::string& refreshToken, DoneFn done, LateTokensFn lateTokens);
 	// True while the service may still answer a refresh, cancelled or not.
-	bool HasRefreshInFlight() const { return m_refreshesInFlight > 0; }
+	bool HasRefreshInFlight() const { return !m_refreshTokensInFlight.empty(); }
+	// True while the service may still answer a refresh with this token. A second refresh would spend the token twice.
+	bool IsRefreshing(const std::string& refreshToken) const { return m_refreshTokensInFlight.count(refreshToken) > 0; }
 
 	// Revokes a refresh token. Best effort. The done callback runs once the service answered, or at once when nothing is sent.
 	// A standby answer sends the request again. The send callback runs before each send.
@@ -108,13 +111,15 @@ private:
 	void PollDevice(int attempt);
 	void TickDevice();
 	void ExchangeCode(const std::string& code, int attempt);
-	void PostTokenForm(const GenOnlineRealtime::FormFields& form, int attempt, LateTokensFn lateTokens = nullptr);
+	void PostTokenForm(const GenOnlineRealtime::FormFields& form, int attempt, const std::string& refreshToken = std::string(), LateTokensFn lateTokens = nullptr);
 	void Finish(int attempt, const Result& result);
 
 	int m_attempt = 0;
-	int m_refreshesInFlight = 0;
+	std::multiset<std::string> m_refreshTokensInFlight;
 	DoneFn m_done;
 	std::string m_discoveredOrigin;
+	// The endpoints did not answer, so the next attempt discovers again. A revoke still uses the known endpoint.
+	bool m_discoverAgain = false;
 	GenOnlineRealtime::OpenIdConfiguration m_discovery;
 	std::unique_ptr<LoopbackListener> m_listener;
 	std::string m_state;
