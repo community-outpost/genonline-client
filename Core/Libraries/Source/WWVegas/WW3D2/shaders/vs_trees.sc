@@ -20,7 +20,9 @@ $output v_color0, v_texcoord0, v_texcoord1, v_normal, v_cloudUV, v_stage0UV, v_s
 uniform vec4 u_swayTable[MAX_SWAY_TYPES_PLUS1];
 uniform vec4 u_shroudOffset;
 uniform vec4 u_shroudScale;
-uniform vec4 u_vertexColorFlags; // .x > 0.5 = FVF supplies COLOR0; else use D3D8's white default
+// GenOnline @bugfix arcticdolphin 31/12/2026 The flag is read from the shared block. Nothing sets a uniform of its own, so trees were always lit plain white.
+uniform vec4 u_material[26];
+#define u_vertexColorFlags u_material[7] // .x > 0.5 = FVF supplies COLOR0; else use D3D8's white default
 
 void main()
 {
