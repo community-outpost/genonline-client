@@ -1128,6 +1128,9 @@ static Int s_capsSyntheticEvents = 0;
 static DWORD s_capsSyntheticDeadline = 0;
 // the undo press counts as on its way for this long, so a press the game never sees back cannot swallow a real one for long
 static const DWORD CAPS_LOCK_RESTORE_MS = 1000;
+// A released key is seen here up to two frames before its key up is handled, so the undo of a missed key up waits longer than that.
+static const Int CAPS_LOCK_MISSED_UP_FRAMES = 3;
+static Int s_capsUpFrames = 0;
 
 static Bool isRestoringCapsLock()
 {
@@ -1170,11 +1173,16 @@ static void restoreCapsLock()
 static void noteCapsLock()
 {
 	if (isRestoringCapsLock() || (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0)
+	{
+		s_capsUpFrames = 0;
 		return;
+	}
 
 	if (s_capsPressOwned)
 	{
-		if (TheGameEngine != nullptr && TheGameEngine->isActive())
+		if (s_capsUpFrames < CAPS_LOCK_MISSED_UP_FRAMES)
+			++s_capsUpFrames;
+		else if (TheGameEngine != nullptr && TheGameEngine->isActive())
 			restoreCapsLock();
 		return;
 	}
@@ -1212,12 +1220,12 @@ static void beginPingWheel()
 	TheInGameUI->openPingWheel( &world, &mousePos );
 }
 
-// GenOnline @feature arcticdolphin 20/12/2026 A click on the shown wheel sends the ping of the wedge under the cursor, or dismisses the wheel from its hub.
-void GenOnlineClickPingWheel()
+// GenOnline @feature arcticdolphin 20/12/2026 A click on the shown wheel sends the ping of the clicked wedge, or dismisses the wheel from its hub.
+void GenOnlineClickPingWheel( const ICoord2D& clickPos )
 {
 	UiPingType type = UI_PING_ENEMY_MISSING;
 	Coord3D world;
-	if (TheInGameUI->closePingWheel( &type, &world ) && canPing())
+	if (TheInGameUI->closePingWheel( &type, &world, clickPos ) && canPing())
 		sendPing( type, world );
 }
 
@@ -1229,7 +1237,7 @@ static void endPingWheel()
 #endif
 	UiPingType type = UI_PING_ENEMY_MISSING;
 	Coord3D world;
-	if (TheInGameUI->closePingWheel( &type, &world ) && canPing())
+	if (TheInGameUI->closePingWheel( &type, &world, TheMouse->getMouseStatus()->pos ) && canPing())
 		sendPing( type, world );
 #if defined(_WIN32)
 	if (s_capsPressOwned)

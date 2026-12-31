@@ -6158,12 +6158,12 @@ void InGameUI::openPingWheel(const Coord3D* worldPos, const ICoord2D* screenAnch
 //-------------------------------------------------------------------------------------------------
 /** Stop holding the radial ping selector open and report the highlighted segment, if any */
 //-------------------------------------------------------------------------------------------------
-Bool InGameUI::closePingWheel(UiPingType* selectedType, Coord3D* worldPos)
+Bool InGameUI::closePingWheel(UiPingType* selectedType, Coord3D* worldPos, const ICoord2D& cursorPos)
 {
 	if (!m_pingWheelOpen)
 		return FALSE;
 
-	const Int segment = getPingWheelSelection();
+	const Int segment = getPingWheelSelection(cursorPos);
 	const Bool shown = isPingWheelVisible();
 	m_pingWheelOpen = FALSE;
 	if (m_pingWheelHighlighted >= 0)
@@ -6198,14 +6198,13 @@ Bool InGameUI::isPingWheelVisible() const
 //-------------------------------------------------------------------------------------------------
 /** Which of the four segments the cursor is pointing at, or -1 when it is still in the dead zone */
 //-------------------------------------------------------------------------------------------------
-Int InGameUI::getPingWheelSelection() const
+Int InGameUI::getPingWheelSelection(const ICoord2D& cursorPos) const
 {
 	if (!isPingWheelVisible())
 		return -1;
 
-	const ICoord2D& mousePos = TheMouse->getMouseStatus()->pos;
-	const Real dx = (Real)(mousePos.x - m_pingWheelCenter.x);
-	const Real dy = (Real)(mousePos.y - m_pingWheelCenter.y);
+	const Real dx = (Real)(cursorPos.x - m_pingWheelCenter.x);
+	const Real dy = (Real)(cursorPos.y - m_pingWheelCenter.y);
 
 	if ((dx * dx) + (dy * dy) < (PING_WHEEL_DEAD_ZONE * PING_WHEEL_DEAD_ZONE))
 		return -1;
@@ -6242,7 +6241,7 @@ void InGameUI::drawPingWheel()
 
 	const Int cx = m_pingWheelCenter.x;
 	const Int cy = m_pingWheelCenter.y;
-	const Int selected = getPingWheelSelection();
+	const Int selected = getPingWheelSelection(mouse->pos);
 	// a click for each quarter the cursor moves onto, as the menu buttons click
 	if (selected != m_pingWheelHighlighted)
 	{

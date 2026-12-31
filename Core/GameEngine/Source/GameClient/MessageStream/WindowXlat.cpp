@@ -166,19 +166,19 @@ WindowTranslator::~WindowTranslator()
 }
 
 #if defined(GENONLINE)
-extern void GenOnlineClickPingWheel();
+extern void GenOnlineClickPingWheel( const ICoord2D& clickPos );
 static Bool s_pingWheelClickHeld = FALSE;
 
 // GenOnline @feature arcticdolphin 20/12/2026 A left click on the shown ping wheel belongs to the wheel up to its release, so neither the window under the wheel nor the world takes it.
-static Bool takePingWheelClick( GameMessage::Type type )
+static Bool takePingWheelClick( const GameMessage *msg )
 {
-	switch( type )
+	switch( msg->getType() )
 	{
 		case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN:
 		case GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK:
 			s_pingWheelClickHeld = TheInGameUI != nullptr && TheInGameUI->isPingWheelVisible();
 			if( s_pingWheelClickHeld )
-				GenOnlineClickPingWheel();
+				GenOnlineClickPingWheel( msg->getArgument( 0 )->pixel );
 			return s_pingWheelClickHeld;
 		case GameMessage::MSG_RAW_MOUSE_LEFT_DRAG:
 			return s_pingWheelClickHeld;
@@ -201,7 +201,7 @@ static Bool takePingWheelClick( GameMessage::Type type )
 GameMessageDisposition WindowTranslator::translateGameMessage(const GameMessage *msg)
 {
 #if defined(GENONLINE)
-	if( takePingWheelClick( msg->getType() ) )
+	if( takePingWheelClick( msg ) )
 		return DESTROY_MESSAGE;
 #endif
 
