@@ -157,6 +157,27 @@ TEST(GenOnlineAccounts, ChangingTheServerDropsTheLoginButKeepsTheAccount)
 	EXPECT_EQ(DefaultAccount(read)->server, Custom("https://server.example"));
 }
 
+TEST(GenOnlineAccounts, ARejectedLoginKeepsTheAccountAndItsServer)
+{
+	AccountList list;
+	SavedAccount account = Account(1, "One", 100, "t1");
+	account.permissionTicket = "ticket";
+	account.server = Custom("https://server.example");
+	const int id = Upsert(list, account, 0);
+	const int other = Upsert(list, Account(2, "Two", 200, "t2"), 0);
+	SetDefault(list, id);
+	DropLogin(list, id);
+	DropLogin(list, 99);
+
+	const AccountList read = FromJson(ToJson(list));
+	ASSERT_NE(DefaultAccount(read), nullptr);
+	EXPECT_EQ(DefaultAccount(read)->id, id);
+	EXPECT_EQ(DefaultAccount(read)->server, Custom("https://server.example"));
+	EXPECT_TRUE(DefaultAccount(read)->refreshToken.empty());
+	EXPECT_TRUE(DefaultAccount(read)->permissionTicket.empty());
+	EXPECT_EQ(Find(read, other)->refreshToken, "t2");
+}
+
 TEST(GenOnlineAccounts, ACarriedOverLoginSurvivesAChangeOfServerBeforeItsFirstSignIn)
 {
 	AccountList list;

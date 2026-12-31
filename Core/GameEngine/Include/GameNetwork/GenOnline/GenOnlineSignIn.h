@@ -93,7 +93,8 @@ public:
 	// True while the service may still answer a refresh with this token. A second refresh would spend the token twice.
 	bool IsRefreshing(const std::string& refreshToken) const { return m_refreshTokensInFlight.count(refreshToken) > 0; }
 
-	// Revokes a refresh token. Best effort. The done callback runs once the service answered, or at once when nothing is sent.
+	// Revokes a refresh token. Best effort. The done callback runs once the service answered, or once nothing can be sent.
+	// An origin without known endpoints is discovered first, apart from the running sign-in.
 	// A standby answer sends the request again. The send callback runs before each send.
 	void Revoke(const std::string& origin, const std::string& refreshToken, std::function<void()> done = nullptr, std::function<void()> onSend = nullptr);
 
@@ -105,7 +106,6 @@ public:
 
 private:
 	void WithDiscovery(const std::string& origin, int attempt, std::function<void()> next);
-	void Discover(const std::string& origin, const std::vector<std::string>& hosts, size_t index, int attempt, std::function<void()> next);
 	void OpenBrowser(int attempt);
 	void RequestDeviceCode(int attempt, DeviceCodeFn codeReady);
 	void PollDevice(int attempt);

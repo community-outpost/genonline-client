@@ -153,6 +153,8 @@ private:
 
 	bool GetCredentials();
 	void DeleteSavedCredentials();
+	// The service rejected the saved login. The account stays selected, so a retry signs in again on its server.
+	void DropSavedLogin();
 	// Saves the signed in account into the selected entry once the session named the user, and makes it the default.
 	void RememberSignedInAccount();
 	void SaveAccounts();
@@ -205,7 +207,8 @@ private:
 	std::vector<std::function<void(bool)>> m_refreshWaiters;
 	std::function<void()> m_logoutDone;
 	int64_t m_logoutDeadline = -1;
-	// The service ended the session, only the answer of a running refresh of a kept account is missing.
+	bool m_bLogoutKeepsAccount = false;
+	// Only the answer of a running refresh of a kept account is missing.
 	bool m_bLogoutAwaitsRefresh = false;
 
 	GenOnlineAccounts::AccountList m_accounts;

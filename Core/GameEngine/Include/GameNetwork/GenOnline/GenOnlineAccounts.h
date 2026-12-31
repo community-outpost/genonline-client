@@ -81,6 +81,8 @@ int Upsert(AccountList& list, const SavedAccount& account, int intoId);
 // A removed default passes to the most recently used account left.
 void Remove(AccountList& list, int id);
 void SetDefault(AccountList& list, int id);
+// Drops the refresh token and permission ticket of an account the service no longer accepts. The account and its server stay for the next sign-in.
+void DropLogin(AccountList& list, int id);
 // Moves an account to another server and drops its refresh token and permission ticket, which only the old server accepts.
 // False when the account is missing or already on that server.
 bool ChangeServer(AccountList& list, int id, const ServerChoice& server);

@@ -183,6 +183,15 @@ void SetDefault(AccountList& list, int id)
 	}
 }
 
+void DropLogin(AccountList& list, int id)
+{
+	if (SavedAccount* account = Find(list, id))
+	{
+		account->refreshToken.clear();
+		account->permissionTicket.clear();
+	}
+}
+
 bool ChangeServer(AccountList& list, int id, const ServerChoice& server)
 {
 	SavedAccount* account = Find(list, id);
@@ -191,8 +200,7 @@ bool ChangeServer(AccountList& list, int id, const ServerChoice& server)
 		return false;
 	}
 	account->server = server;
-	account->refreshToken.clear();
-	account->permissionTicket.clear();
+	DropLogin(list, id);
 	return true;
 }
 

@@ -451,6 +451,8 @@ void GenOnlineAuthInterface::LogoutOfMyAccount(std::function<void()> fnDone, boo
 	}
 	m_logoutDone = fnDone != nullptr ? fnDone : []() {};
 	m_logoutDeadline = UtcNowMs() + LOGOUT_TIMEOUT_MS;
+	m_bLogoutKeepsAccount = !bForget;
+	m_bLogoutAwaitsRefresh = false;
 
 	// A refresh that finishes after the logout must not renew the session. KeepLateTokens saves its new refresh token for a kept account.
 	m_pSignIn->Cancel();
@@ -485,12 +487,12 @@ void GenOnlineAuthInterface::LogoutOfMyAccount(std::function<void()> fnDone, boo
 			mapHeaders["Authorization"] = strAuthorization;
 			pManager->GetHTTPManager()->SendDELETERequest(strURI.c_str(), EIPProtocolVersion::DONT_CARE, mapHeaders, "", fnAnswer);
 		},
-		[this, strOrigin, strRefreshToken, fnRestartWait, bForget](bool, int statusCode, std::string, HTTPRequest*)
+		[this, strOrigin, strRefreshToken, fnRestartWait](bool, int statusCode, std::string, HTTPRequest*)
 		{
 			NetworkLog(ELogVerbosity::LOG_RELEASE, "[AUTH]: Session ended with status %d", statusCode);
-			m_pSignIn->Revoke(strOrigin, strRefreshToken, [this, bForget]()
+			m_pSignIn->Revoke(strOrigin, strRefreshToken, [this]()
 				{
-					if (!bForget && m_pSignIn->HasRefreshInFlight())
+					if (m_bLogoutKeepsAccount && m_pSignIn->HasRefreshInFlight())
 					{
 						m_bLogoutAwaitsRefresh = true;
 						return;
@@ -535,6 +537,20 @@ void GenOnlineAuthInterface::DeleteSavedCredentials()
 		SaveAccounts();
 	}
 	m_selectedAccountId = 0;
+	GenOnlineRealtimeBridge::ReloadPermissionTicket();
+}
+
+void GenOnlineAuthInterface::DropSavedLogin()
+{
+	if (GenOnlineBotRunner::IsActive())
+	{
+		return;
+	}
+	if (GenOnlineAccounts::Find(m_accounts, m_selectedAccountId) != nullptr)
+	{
+		GenOnlineAccounts::DropLogin(m_accounts, m_selectedAccountId);
+		SaveAccounts();
+	}
 	GenOnlineRealtimeBridge::ReloadPermissionTicket();
 }
 
@@ -924,7 +940,7 @@ void GenOnlineAuthInterface::CompleteSignIn(const GenOnlineRealtime::TokenRespon
 			if (statusCode == 401)
 			{
 				NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: Dropping the saved login, session registration answered 401 after a successful sign-in");
-				DeleteSavedCredentials();
+				DropSavedLogin();
 				ClearSession();
 				FailLogin(GenOnlineRealtimeBridge::FailureText("unauthorized", nlohmann::json::object()).c_str());
 				return;
@@ -1050,7 +1066,7 @@ void GenOnlineAuthInterface::RefreshTokens(std::function<void(bool bRefreshed)> 
 			else if (result.outcome == GenOnlineSignIn::Outcome::InvalidGrant)
 			{
 				NetworkLog(ELogVerbosity::LOG_RELEASE, "[AUTH]: The sign-in was revoked, dropping the saved login and tearing down (%s)", result.error.c_str());
-				DeleteSavedCredentials();
+				DropSavedLogin();
 				m_strRefreshToken = std::string();
 				StopRefreshing();
 				GenOnlineServicesManager::RequestFullTeardown(EGOTearDownReason::AUTH_FAILED);
@@ -1222,7 +1238,16 @@ void GenOnlineAuthInterface::Tick()
 	if (m_logoutDeadline != -1 && UtcNowMs() >= m_logoutDeadline)
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[AUTH]: The service did not answer the logout in time");
-		FinishLogout();
+		// The teardown drops a running refresh and its new token, so a kept account waits for the answer or the timeout of the request.
+		if (m_bLogoutKeepsAccount && m_pSignIn->HasRefreshInFlight())
+		{
+			m_logoutDeadline = -1;
+			m_bLogoutAwaitsRefresh = true;
+		}
+		else
+		{
+			FinishLogout();
+		}
 	}
 	else if (m_bLogoutAwaitsRefresh && !m_pSignIn->HasRefreshInFlight())
 	{
