@@ -108,6 +108,8 @@ struct Dialog
 	GameWinMsgBoxFunc cancelFunc = NULL;
 	// The error came from the login, so Retry, Connection and Choose account can follow it.
 	Bool loginError = FALSE;
+	// The version check failed, so the next login repeats it first.
+	Bool versionPending = FALSE;
 
 	// What the sign-in page shows, so it only changes the windows when the login moved on.
 	ELoginStage shownStage = ELoginStage::None;
@@ -119,7 +121,6 @@ struct Dialog
 	// The account whose remove button was pressed once, a second press removes it.
 	Int confirmRemoveId = 0;
 
-	// Connection page
 	Page connectionReturn = Page::Accounts;
 	Bool showServer = FALSE;
 	Bool connectionTested = FALSE;
@@ -263,7 +264,15 @@ UnicodeString accountName(const GenOnlineAccounts::SavedAccount &account)
 
 UnicodeString lastUsedText(int64_t lastUsed)
 {
-	const int64_t days = lastUsed > 0 ? (static_cast<int64_t>(time(nullptr)) - lastUsed) / (24 * 60 * 60) : -1;
+	const time_t used = static_cast<time_t>(lastUsed);
+	const time_t now = time(nullptr);
+	tm usedLocal = {};
+	tm nowLocal = {};
+	if (lastUsed <= 0 || localtime_s(&usedLocal, &used) != 0 || localtime_s(&nowLocal, &now) != 0)
+	{
+		return UnicodeString::TheEmptyString;
+	}
+	const Int days = GenOnlineAccounts::CalendarDaysBetween(usedLocal, nowLocal);
 	if (days < 0)
 	{
 		return UnicodeString::TheEmptyString;
@@ -276,7 +285,7 @@ UnicodeString lastUsedText(int64_t lastUsed)
 	{
 		return TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInLastUsedYesterday", L"Last used yesterday");
 	}
-	return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:GOSignInLastUsedDays", L"Last used %d days ago", static_cast<Int>(days));
+	return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:GOSignInLastUsedDays", L"Last used %d days ago", days);
 }
 
 // Every control that belongs to only some pages. The title and the status line show on every page.
@@ -329,9 +338,6 @@ void startLogin(Int accountId);
 void openConnection(Page returnTo);
 void refreshSignIn(Bool force);
 
-///////////////////////////////////////////////////////////////////////////////////////
-// Checking and error pages
-
 void showChecking(const UnicodeString &status)
 {
 	s_dialog.page = Page::Checking;
@@ -356,7 +362,7 @@ void showError(const UnicodeString &title, const UnicodeString &text, GameWinMsg
 	s_dialog.loginError = loginError;
 	GadgetStaticTextSetText(s_dialog.status, title);
 	GadgetStaticTextSetText(s_dialog.message, text);
-	if (loginError && loginCanStartAgain())
+	if (loginError && (s_dialog.versionPending || loginCanStartAgain()))
 	{
 		GadgetButtonSetText(s_dialog.chooseAccount, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInChooseAccount", L"Choose account"));
 		if (hasSavedAccounts())
@@ -374,9 +380,6 @@ void showError(const UnicodeString &title, const UnicodeString &text, GameWinMsg
 	}
 	setCancelText("GUI:Ok", L"OK");
 }
-
-///////////////////////////////////////////////////////////////////////////////////////
-// Account cards
 
 void drawAccountCard(GameWindow *window, WinInstanceData *instData)
 {
@@ -499,9 +502,6 @@ void pressRemove(Int index)
 	}
 	showAccounts();
 }
-
-///////////////////////////////////////////////////////////////////////////////////////
-// Sign-in page
 
 void drawQRCode(GameWindow *window, WinInstanceData *instData)
 {
@@ -730,6 +730,12 @@ void startLogin(Int accountId)
 			GenOnlineCancelPatchCheckCallbackAndReopenDropdown, FALSE);
 		return;
 	}
+	if (s_dialog.versionPending)
+	{
+		s_dialog.confirmRemoveId = 0;
+		GenOnlineCheckVersion();
+		return;
+	}
 	s_dialog.page = Page::SignIn;
 	s_dialog.loginError = FALSE;
 	s_dialog.shownStage = ELoginStage::None;
@@ -757,9 +763,6 @@ void cancelOnline()
 	}
 	GenOnlineCancelPatchCheckCallbackAndReopenDropdown();
 }
-
-///////////////////////////////////////////////////////////////////////////////////////
-// Connection page
 
 const char *environmentName()
 {
@@ -1000,9 +1003,6 @@ void saveConnection(Bool test)
 	closeConnection();
 }
 
-///////////////////////////////////////////////////////////////////////////////////////
-// Input
-
 void pressed(GameWindow *control)
 {
 	GenOnlineAuthInterface *pAuth = auth();
@@ -1048,6 +1048,7 @@ void pressed(GameWindow *control)
 	{
 		if (control == s_dialog.accounts[i] && s_dialog.page == Page::Accounts && s_dialog.accountIds[i] != 0)
 		{
+			s_accountsRequested = FALSE;
 			pAuth->UseSignInMethod(ESignInMethod::Browser);
 			startLogin(s_dialog.accountIds[i]);
 			return;
@@ -1065,6 +1066,7 @@ void pressed(GameWindow *control)
 
 	if (control == s_dialog.addAccount && s_dialog.page == Page::Accounts)
 	{
+		s_accountsRequested = FALSE;
 		pAuth->UseSignInMethod(ESignInMethod::Browser);
 		startLogin(0);
 	}
@@ -1253,7 +1255,7 @@ Bool GOSignInDialogIsOpen(void)
 	return s_dialog.layout != NULL;
 }
 
-void GOSignInDialogRequestAccounts(void)
+void GenOnlineSignInDialogRequestAccounts(void)
 {
 	s_accountsRequested = TRUE;
 }
@@ -1275,6 +1277,21 @@ void GOSignInDialogShowError(UnicodeString title, UnicodeString message, GameWin
 		return;
 	}
 	showError(title, message, closeFunc, FALSE);
+}
+
+void GenOnlineSignInDialogShowCheckFailed(UnicodeString title, UnicodeString message, GameWinMsgBoxFunc closeFunc)
+{
+	if (s_dialog.layout == NULL)
+	{
+		return;
+	}
+	GenOnlineAuthInterface *pAuth = auth();
+	if (pAuth != nullptr && !s_dialog.versionPending)
+	{
+		s_dialog.versionPending = TRUE;
+		pAuth->SelectDefaultAccount();
+	}
+	showError(title, message, closeFunc, TRUE);
 }
 
 void GOSignInDialogBeginSignIn(void)
@@ -1299,7 +1316,10 @@ void GOSignInDialogBeginSignIn(void)
 	pAuth->UseSignInMethod(ESignInMethod::Browser);
 	const GenOnlineAccounts::AccountList &accounts = pAuth->ReloadSavedAccounts();
 	const GenOnlineAccounts::SavedAccount *preferred = GenOnlineAccounts::DefaultAccount(accounts);
-	const Bool showCards = s_accountsRequested || (preferred == nullptr && !accounts.accounts.empty());
+	// After a failed version check the player already picked the account.
+	const Bool picked = s_dialog.versionPending;
+	s_dialog.versionPending = FALSE;
+	const Bool showCards = s_accountsRequested || (!picked && preferred == nullptr && !accounts.accounts.empty());
 	s_accountsRequested = FALSE;
 	if (showCards && !accounts.accounts.empty())
 	{
@@ -1307,7 +1327,7 @@ void GOSignInDialogBeginSignIn(void)
 		showAccounts();
 		return;
 	}
-	startLogin(preferred != nullptr ? preferred->id : 0);
+	startLogin(picked ? pAuth->GetSelectedAccountId() : preferred != nullptr ? preferred->id : 0);
 }
 
 void GOSignInDialogUpdate(void)
@@ -1338,6 +1358,10 @@ void GOSignInDialogDestroy(void)
 	{
 		pAuth->SetSignInScreen(false);
 		pAuth->SetSignInDialog(false);
+		if (!pAuth->IsLoggedIn())
+		{
+			pAuth->ClearSelectedAccount();
+		}
 	}
 
 	WindowLayout *layout = s_dialog.layout;

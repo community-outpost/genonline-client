@@ -243,11 +243,21 @@ bool GenOnlineAuthInterface::SelectAccount(int accountId, std::string& error)
 	{
 		return false;
 	}
-	m_selectedAccountId = accountId;
+	if (m_selectedAccountId != accountId)
+	{
+		m_selectedAccountId = accountId;
+		GenOnlineRealtimeBridge::ReloadPermissionTicket();
+	}
 	return true;
 }
 
-void GenOnlineAuthInterface::SelectDefaultAccount()
+void GenOnlineAuthInterface::ClearSelectedAccount()
+{
+	m_selectedAccountId = 0;
+	GenOnlineRealtimeBridge::ReloadPermissionTicket();
+}
+
+bool GenOnlineAuthInterface::SelectDefaultAccount()
 {
 	ReloadSavedAccounts();
 	const GenOnlineAccounts::SavedAccount* account = GenOnlineAccounts::DefaultAccount(m_accounts);
@@ -255,7 +265,9 @@ void GenOnlineAuthInterface::SelectDefaultAccount()
 	if (!SelectAccount(account != nullptr ? account->id : 0, error))
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: The server of the default account could not be applied (%s)", error.c_str());
+		return false;
 	}
+	return true;
 }
 
 bool GenOnlineAuthInterface::SetSelectedServer(const GenOnlineAccounts::ServerChoice& server, std::string& error)
@@ -294,17 +306,24 @@ bool GenOnlineAuthInterface::SetSelectedServer(const GenOnlineAccounts::ServerCh
 		error = "Sign out before you change the server of this account.";
 		return false;
 	}
-	NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: Moving a saved account to another server, it signs in again there");
+	const std::string strOrigin = ServiceOrigin();
 	const std::string strRefreshToken = account->refreshToken;
 	const bool bRevoke = account->server == GenOnlineAccounts::ServerOf(GenOnlineServicesManager::Settings.Network_GetConnectionSettings())
-		&& !ServiceOrigin().empty() && !strRefreshToken.empty();
+		&& !strOrigin.empty() && !strRefreshToken.empty();
+	// The settings go first, so a failed save leaves the account and its login as they are.
+	if (!ApplyServer(normalized, error))
+	{
+		return false;
+	}
+	NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: Moving a saved account to another server, it signs in again there");
 	if (bRevoke)
 	{
-		m_pSignIn->Revoke(ServiceOrigin(), strRefreshToken);
+		m_pSignIn->Revoke(strOrigin, strRefreshToken);
 	}
 	GenOnlineAccounts::ChangeServer(m_accounts, m_selectedAccountId, normalized);
 	SaveAccounts();
-	return ApplyServer(normalized, error);
+	GenOnlineRealtimeBridge::ReloadPermissionTicket();
+	return true;
 }
 
 void GenOnlineAuthInterface::ForgetSavedAccount(int accountId)
@@ -324,6 +343,7 @@ void GenOnlineAuthInterface::ForgetSavedAccount(int accountId)
 	{
 		m_selectedAccountId = 0;
 	}
+	GenOnlineRealtimeBridge::ReloadPermissionTicket();
 	if (bSameServer && !ServiceOrigin().empty())
 	{
 		m_pSignIn->Revoke(ServiceOrigin(), strRefreshToken);
@@ -431,7 +451,7 @@ void GenOnlineAuthInterface::LogoutOfMyAccount(std::function<void()> fnDone, boo
 	m_logoutDone = fnDone != nullptr ? fnDone : []() {};
 	m_logoutDeadline = UtcNowMs() + LOGOUT_TIMEOUT_MS;
 
-	// A refresh that finishes after the logout would save a new refresh token, so it is dropped.
+	// A refresh that finishes after the logout must not renew the session. KeepLateTokens saves its new refresh token for a kept account.
 	m_pSignIn->Cancel();
 	AbandonRefresh();
 
@@ -464,11 +484,16 @@ void GenOnlineAuthInterface::LogoutOfMyAccount(std::function<void()> fnDone, boo
 			mapHeaders["Authorization"] = strAuthorization;
 			pManager->GetHTTPManager()->SendDELETERequest(strURI.c_str(), EIPProtocolVersion::DONT_CARE, mapHeaders, "", fnAnswer);
 		},
-		[this, strOrigin, strRefreshToken, fnRestartWait](bool, int statusCode, std::string, HTTPRequest*)
+		[this, strOrigin, strRefreshToken, fnRestartWait, bForget](bool, int statusCode, std::string, HTTPRequest*)
 		{
 			NetworkLog(ELogVerbosity::LOG_RELEASE, "[AUTH]: Session ended with status %d", statusCode);
-			m_pSignIn->Revoke(strOrigin, strRefreshToken, [this]()
+			m_pSignIn->Revoke(strOrigin, strRefreshToken, [this, bForget]()
 				{
+					if (!bForget && m_pSignIn->HasRefreshInFlight())
+					{
+						m_bLogoutAwaitsRefresh = true;
+						return;
+					}
 					FinishLogout();
 				}, fnRestartWait);
 		},
@@ -492,6 +517,7 @@ void GenOnlineAuthInterface::FinishLogout()
 	std::function<void()> fnDone;
 	fnDone.swap(m_logoutDone);
 	m_logoutDeadline = -1;
+	m_bLogoutAwaitsRefresh = false;
 	fnDone();
 }
 
@@ -508,7 +534,7 @@ void GenOnlineAuthInterface::DeleteSavedCredentials()
 		SaveAccounts();
 	}
 	m_selectedAccountId = 0;
-	GenOnlineRealtimeBridge::ForgetPermissionTicket();
+	GenOnlineRealtimeBridge::ReloadPermissionTicket();
 }
 
 void GenOnlineAuthInterface::SaveAccounts()
@@ -522,6 +548,21 @@ void GenOnlineAuthInterface::SaveAccounts()
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: The saved accounts could not be written, the next start may need a new sign-in");
 	}
+}
+
+void GenOnlineAuthInterface::KeepLateTokens(const std::string& strOrigin, const std::string& strSpentToken, const GenOnlineRealtime::TokenResponse& tokens)
+{
+	if (GenOnlineBotRunner::IsActive())
+	{
+		return;
+	}
+	if (GenOnlineAccounts::ReplaceRefreshToken(m_accounts, strSpentToken, tokens.refresh_token))
+	{
+		NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: A refresh answered after its login was left, keeping the new saved login");
+		SaveAccounts();
+		return;
+	}
+	m_pSignIn->Revoke(strOrigin, tokens.refresh_token);
 }
 
 void GenOnlineAuthInterface::RememberSignedInAccount()
@@ -546,6 +587,7 @@ void GenOnlineAuthInterface::RememberSignedInAccount()
 	account.refreshToken = m_strRefreshToken;
 	account.server = GenOnlineAccounts::ServerOf(GenOnlineServicesManager::Settings.Network_GetConnectionSettings());
 	m_selectedAccountId = GenOnlineAccounts::Upsert(m_accounts, account, m_selectedAccountId);
+	GenOnlineRealtimeBridge::ReloadPermissionTicket();
 	GenOnlineAccounts::SetDefault(m_accounts, m_selectedAccountId);
 	SaveAccounts();
 }
@@ -700,6 +742,10 @@ void GenOnlineAuthInterface::BeginLoginOnSelectedRoute()
 			}
 			NetworkLog(ELogVerbosity::LOG_RELEASE, "LOGIN: The saved login could not be checked, keeping it (%s)", result.error.c_str());
 			FailLogin(L"The sign-in service could not be reached. Try again later.");
+		},
+		[this, strOrigin = ServiceOrigin(), strSpentToken = m_strRefreshToken](const GenOnlineRealtime::TokenResponse& tokens)
+		{
+			KeepLateTokens(strOrigin, strSpentToken, tokens);
 		});
 }
 
@@ -757,7 +803,8 @@ void GenOnlineAuthInterface::StartDeviceSignIn(int loginAttempt)
 				FailLogin(L"The code ran out before the sign-in was confirmed. Try again for a new code.");
 				return;
 			case GenOnlineSignIn::Outcome::Unsupported:
-				FailLogin(L"This server does not offer sign-in on another device. Sign in with the browser instead.");
+				m_signInMethod = ESignInMethod::Browser;
+				FailLogin(L"This server does not offer sign-in on another device. Press Retry to sign in with the browser instead.");
 				return;
 			default:
 				FailLogin(L"The sign-in on the other device did not complete. Try again.");
@@ -1017,6 +1064,10 @@ void GenOnlineAuthInterface::RefreshTokens(std::function<void(bool bRefreshed)> 
 			{
 				waiter(bRefreshed);
 			}
+		},
+		[this, strOrigin = ServiceOrigin(), strSpentToken = m_strRefreshToken](const GenOnlineRealtime::TokenResponse& tokens)
+		{
+			KeepLateTokens(strOrigin, strSpentToken, tokens);
 		});
 }
 
@@ -1151,6 +1202,10 @@ void GenOnlineAuthInterface::Tick()
 	if (m_logoutDeadline != -1 && UtcNowMs() >= m_logoutDeadline)
 	{
 		NetworkLog(ELogVerbosity::LOG_RELEASE, "[AUTH]: The service did not answer the logout in time");
+		FinishLogout();
+	}
+	else if (m_bLogoutAwaitsRefresh && !m_pSignIn->HasRefreshInFlight())
+	{
 		FinishLogout();
 	}
 

@@ -82,8 +82,13 @@ public:
 	// then the game polls the token endpoint until the player confirmed, declined or the code ran out.
 	void StartOnDevice(const std::string& origin, DeviceCodeFn codeReady, DoneFn done);
 
+	typedef std::function<void(const GenOnlineRealtime::TokenResponse& tokens)> LateTokensFn;
+
 	// Exchanges a refresh token for new tokens. The refresh token rotates on every use.
-	void Refresh(const std::string& origin, const std::string& refreshToken, DoneFn done);
+	// lateTokens runs instead of done when the tokens arrive after Cancel, because the old refresh token is spent by then.
+	void Refresh(const std::string& origin, const std::string& refreshToken, DoneFn done, LateTokensFn lateTokens);
+	// True while the service may still answer a refresh, cancelled or not.
+	bool HasRefreshInFlight() const { return m_refreshesInFlight > 0; }
 
 	// Revokes a refresh token. Best effort. The done callback runs once the service answered, or at once when nothing is sent.
 	// A standby answer sends the request again. The send callback runs before each send.
@@ -103,10 +108,11 @@ private:
 	void PollDevice(int attempt);
 	void TickDevice();
 	void ExchangeCode(const std::string& code, int attempt);
-	void PostTokenForm(const GenOnlineRealtime::FormFields& form, int attempt);
+	void PostTokenForm(const GenOnlineRealtime::FormFields& form, int attempt, LateTokensFn lateTokens = nullptr);
 	void Finish(int attempt, const Result& result);
 
 	int m_attempt = 0;
+	int m_refreshesInFlight = 0;
 	DoneFn m_done;
 	std::string m_discoveredOrigin;
 	GenOnlineRealtime::OpenIdConfiguration m_discovery;

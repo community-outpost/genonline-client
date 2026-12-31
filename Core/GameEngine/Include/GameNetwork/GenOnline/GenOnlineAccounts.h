@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -85,8 +86,13 @@ void SetDefault(AccountList& list, int id);
 bool ChangeServer(AccountList& list, int id, const ServerChoice& server);
 
 std::string ToJson(const AccountList& list);
-// Entries without a refresh token or a user, with an unknown server mode or past the limit are dropped.
+// Entries without a refresh token or a user that are not marked as waiting for their first sign-in, with an unknown server mode or past the limit are dropped.
 AccountList FromJson(const std::string& text);
+
+// Gives the account that holds oldToken the token the service replaced it with. False when no account holds it.
+bool ReplaceRefreshToken(AccountList& list, const std::string& oldToken, const std::string& newToken);
+// The number of midnights between two local times, negative when to is on an earlier day.
+int CalendarDaysBetween(const std::tm& from, const std::tm& to);
 
 ServerChoice ServerOf(const ServiceConnectionSettings& settings);
 // settings with the server of choice, the proxy stays as it is

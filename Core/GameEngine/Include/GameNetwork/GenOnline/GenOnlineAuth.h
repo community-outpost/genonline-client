@@ -49,7 +49,10 @@ public:
 	// False with a reason when the server could not be applied.
 	bool SelectAccount(int accountId, std::string& error);
 	// Loads the saved accounts and selects the default one, or a new account when there is none.
-	void SelectDefaultAccount();
+	// False when the server of that account could not be applied.
+	bool SelectDefaultAccount();
+	// Forgets which account was picked, so the offline permissions follow the default account again.
+	void ClearSelectedAccount();
 	const GenOnlineAccounts::ServerChoice& GetNewAccountServer() const { return m_newAccountServer; }
 	// Sets and applies the server of the selected account, or of a new account. A saved account on another server signs in again.
 	bool SetSelectedServer(const GenOnlineAccounts::ServerChoice& server, std::string& error);
@@ -152,6 +155,8 @@ private:
 	// Saves the signed in account into the selected entry once the session named the user, and makes it the default.
 	void RememberSignedInAccount();
 	void SaveAccounts();
+	// Stores the refresh token that replaced a spent one after the login that asked for it was left.
+	void KeepLateTokens(const std::string& strOrigin, const std::string& strSpentToken, const GenOnlineRealtime::TokenResponse& tokens);
 
 	// promptLogin shows the sign-in form even when the browser is still signed in: no saved login, or the player chose another account.
 	void StartInteractiveSignIn(int loginAttempt, bool promptLogin);
@@ -197,6 +202,8 @@ private:
 	std::vector<std::function<void(bool)>> m_refreshWaiters;
 	std::function<void()> m_logoutDone;
 	int64_t m_logoutDeadline = -1;
+	// The service ended the session, only the answer of a running refresh of a kept account is missing.
+	bool m_bLogoutAwaitsRefresh = false;
 
 	GenOnlineAccounts::AccountList m_accounts;
 	int m_selectedAccountId = 0;

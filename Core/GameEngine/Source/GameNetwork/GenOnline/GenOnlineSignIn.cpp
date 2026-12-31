@@ -334,15 +334,15 @@ void GenOnlineSignIn::StartOnDevice(const std::string& origin, DeviceCodeFn code
 		});
 }
 
-void GenOnlineSignIn::Refresh(const std::string& origin, const std::string& refreshToken, DoneFn done)
+void GenOnlineSignIn::Refresh(const std::string& origin, const std::string& refreshToken, DoneFn done, LateTokensFn lateTokens)
 {
 	Cancel();
 	const int attempt = m_attempt;
 	m_done = done;
 	m_viaBrowser = false;
-	WithDiscovery(origin, attempt, [this, attempt, refreshToken]()
+	WithDiscovery(origin, attempt, [this, attempt, refreshToken, lateTokens]()
 		{
-			PostTokenForm(RefreshTokenForm(GENONLINE_CLIENT_ID, refreshToken), attempt);
+			PostTokenForm(RefreshTokenForm(GENONLINE_CLIENT_ID, refreshToken), attempt, lateTokens);
 		});
 }
 
@@ -688,8 +688,21 @@ void GenOnlineSignIn::ExchangeCode(const std::string& code, int attempt)
 	PostTokenForm(CodeTokenForm(GENONLINE_CLIENT_ID, code, m_codeVerifier, m_redirectUri), attempt);
 }
 
+static bool ParseTokens(const std::string& body, TokenResponse& tokens)
+{
+	try
+	{
+		tokens = nlohmann::json::parse(body).get<TokenResponse>();
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
+	return !tokens.access_token.empty() && !tokens.refresh_token.empty();
+}
+
 // A public client sends no secret, and the session token never goes to the token endpoint.
-void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt)
+void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt, LateTokensFn lateTokens)
 {
 	if (attempt != m_attempt)
 	{
@@ -698,11 +711,24 @@ void GenOnlineSignIn::PostTokenForm(const FormFields& form, int attempt)
 	std::map<std::string, std::string> headers;
 	headers["Content-Type"] = "application/x-www-form-urlencoded";
 	const std::string body = EncodeForm(form);
+	if (lateTokens != nullptr)
+	{
+		++m_refreshesInFlight;
+	}
 	GenOnlineServicesManager::GetInstance()->GetHTTPManager()->SendPOSTRequest(m_discovery.token_endpoint.c_str(), EIPProtocolVersion::DONT_CARE, headers, body.c_str(),
-		[this, attempt](bool bSuccess, int statusCode, std::string strBody, HTTPRequest*)
+		[this, attempt, lateTokens](bool bSuccess, int statusCode, std::string strBody, HTTPRequest*)
 		{
+			if (lateTokens != nullptr)
+			{
+				--m_refreshesInFlight;
+			}
 			if (attempt != m_attempt)
 			{
+				TokenResponse tokens;
+				if (lateTokens != nullptr && bSuccess && statusCode == 200 && ParseTokens(strBody, tokens))
+				{
+					lateTokens(tokens);
+				}
 				return;
 			}
 			Result result;
