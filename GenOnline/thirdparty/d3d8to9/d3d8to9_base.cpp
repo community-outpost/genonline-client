@@ -273,7 +273,7 @@ HRESULT STDMETHODCALLTYPE Direct3D8::CreateDevice(UINT Adapter, D3DDEVTYPE Devic
 		LogAdapterMemory(ProxyInterfaceEx, Adapter);
 
 	Direct3DDevice8 *Device = new Direct3DDevice8(this, DeviceInterface, DeviceInterfaceEx, BehaviorFlags, PresentParams.EnableAutoDepthStencil ? PresentParams.AutoDepthStencilFormat : D3DFMT_UNKNOWN, (PresentParams.Flags & D3DPRESENTFLAG_DISCARD_DEPTHSTENCIL) != 0);
-	Device->CreateMsaaTarget(*pPresentationParameters, PresentParams);
+	Device->CreateOffscreenTarget(*pPresentationParameters, PresentParams);
 	*ppReturnedDeviceInterface = Device;
 
 	// Set default vertex declaration

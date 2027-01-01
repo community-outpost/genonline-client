@@ -316,6 +316,8 @@ public:
 	// GenOnline @feature arcticdolphin 01/12/2026 Fullscreen runs as a borderless window from the next device reset on.
 	static void Set_GenOnline_Borderless(bool borderless);
 	static bool Is_GenOnline_Borderless();
+	// GenOnline @feature peterfares 23/12/2026 The D3D9Ex present viewport reads the device window client size.
+	static void *Get_GenOnline_Hwnd();
 	// GenOnline @bugfix arcticdolphin 07/12/2026 The D3D9Ex backend draws the brightness over the game picture and never changes the gamma of the desktop.
 	static bool Is_GenOnline_Shader_Gamma();
 	// GenOnline @feature arcticdolphin 03/12/2026 Presents wait for the vertical blank in every display mode, the next device reset applies it to a running device.

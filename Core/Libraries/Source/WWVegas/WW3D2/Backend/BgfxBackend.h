@@ -49,6 +49,7 @@ public:
     static int  Get_Present_Content_Height();
     static int  Get_Present_Offset_X();
     static int  Get_Present_Offset_Y();
+    static void Get_Present_Viewport(int &swapW, int &swapH, int &offsetX, int &offsetY, int &contentW, int &contentH);
 
     // -- Backend lifecycle ----------------------------------------------------
     //
