@@ -28,6 +28,7 @@
 #include "Common/PlayerList.h"
 #include "Common/Recorder.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/GenOnlineCameraFollow.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -152,6 +153,14 @@ namespace
 		s_readerSinceSent = TRUE;
 	}
 
+	// The container the camera shows for a locked unit, INVALID_ID while the unit is outside.
+	ObjectID followContainer(ObjectID lock)
+	{
+		const Object* locked = (lock != INVALID_ID && TheGameLogic != NULL) ? TheGameLogic->findObjectByID(lock) : NULL;
+		const Object* shown = GenOnlineCameraFollowObject(locked);
+		return (shown != locked) ? shown->getID() : INVALID_ID;
+	}
+
 	void fillCameraState(localapi::CameraState& out)
 	{
 		const Coord3D position = TheTacticalView->getPosition();
@@ -162,6 +171,7 @@ namespace
 		out.set_pitch(TheTacticalView->getPitch());
 		const ObjectID lock = TheTacticalView->getCameraLock();
 		out.set_follow_object_id(lock);
+		out.set_follow_container_id(followContainer(lock));
 		out.set_follow_mode(lock == INVALID_ID ? localapi::CAMERA_FOLLOW_NONE
 			: ((lock == s_followId && s_followMode == localapi::CAMERA_FOLLOW_TETHER) ? localapi::CAMERA_FOLLOW_TETHER : localapi::CAMERA_FOLLOW_FOLLOW));
 		out.set_transition_active(s_transition.active);
@@ -382,6 +392,7 @@ void LocalApiControlCameraFrame(LocalApiCameraReport& report)
 		: (s_readerSinceSent ? localapi::CAMERA_CHANGE_READER : localapi::CAMERA_CHANGE_OTHER);
 	const ObjectID lock = view->getCameraLock();
 	report.followObjectId = lock;
+	report.followContainerId = followContainer(lock);
 	report.followMode = (lock == INVALID_ID) ? localapi::CAMERA_FOLLOW_NONE
 		: ((lock == s_followId && s_followMode == localapi::CAMERA_FOLLOW_TETHER) ? localapi::CAMERA_FOLLOW_TETHER : localapi::CAMERA_FOLLOW_FOLLOW);
 	report.followEnded = s_pendingEnd;

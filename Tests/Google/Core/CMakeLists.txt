@@ -10,6 +10,7 @@ set(COREI_GOOGLETEST_SRC
     GameEngine/Common/FileSystemTestFixture.h
     GameEngine/Common/INITest.cpp
     GameEngine/GameClient/DisplayStringDummyTest.cpp
+    GameEngine/GameClient/GenOnlineCameraFollowTest.cpp
     GameEngine/GameClient/GenOnlineChatBidiTest.cpp
     GameEngine/GameClient/GenOnlineChatSpansTest.cpp
     GameEngine/GameClient/GenOnlineSlotChatColourTest.cpp

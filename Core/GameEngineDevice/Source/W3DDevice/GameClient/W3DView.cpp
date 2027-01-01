@@ -57,6 +57,9 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GameWindowManager.h"
+#if defined(GENONLINE)
+#include "GameClient/GenOnlineCameraFollow.h"
+#endif
 #include "GameClient/Image.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Line2D.h"
@@ -1474,6 +1477,16 @@ void W3DView::update()
 		}
 		else
 		{
+#if defined(GENONLINE)
+			// GenOnline @feature arcticdolphin 01/01/2027 The camera follows the container of a contained unit and the unit again after its exit.
+			static ObjectID followedId = INVALID_ID;
+			cameraLockObj = GenOnlineCameraFollowObject(cameraLockObj);
+			if (cameraLockObj->getID() != followedId)
+			{
+				followedId = cameraLockObj->getID();
+				followFactor = -1;
+			}
+#endif
 			if (followFactor<0) {
 				followFactor = 0.05f;
 			} else {
@@ -1483,6 +1496,12 @@ void W3DView::update()
 			if (getCameraLockDrawable() != nullptr)
 			{
 				Drawable* cameraLockDrawable = (Drawable *)getCameraLockDrawable();
+#if defined(GENONLINE)
+				if (cameraLockObj->getID() != cameraLock && cameraLockObj->getDrawable() != nullptr)
+				{
+					cameraLockDrawable = cameraLockObj->getDrawable();
+				}
+#endif
 
 				if (!cameraLockDrawable)
 				{
@@ -1918,6 +1937,10 @@ void W3DView::draw()
 			Object* cameraLockObj = TheGameLogic->findObjectByID(getCameraLock());
 			if (cameraLockObj)
 			{
+#if defined(GENONLINE)
+				// GenOnline @bugfix arcticdolphin 01/01/2027 A contained unit stays hidden, so the filter pass draws its container.
+				cameraLockObj = GenOnlineCameraFollowObject(cameraLockObj);
+#endif
 				Drawable *drawable = cameraLockObj->getDrawable();
 				drawable->setDrawableHidden(true);
 			}
@@ -1949,6 +1972,10 @@ void W3DView::draw()
 			Object* cameraLockObj = TheGameLogic->findObjectByID(getCameraLock());
 			if (cameraLockObj)
 			{
+#if defined(GENONLINE)
+				// GenOnline @bugfix arcticdolphin 01/01/2027 Showing the contained unit here would draw it on top of its container.
+				cameraLockObj = GenOnlineCameraFollowObject(cameraLockObj);
+#endif
 				Drawable *drawable = cameraLockObj->getDrawable();
 				drawable->setDrawableHidden(false);
 				RenderInfoClass rinfo(*m_3DCamera);

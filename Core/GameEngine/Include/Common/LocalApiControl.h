@@ -42,12 +42,13 @@ struct LocalApiCameraReport
 	int changeSource;				///< CameraChangeSource since the last LocalApiControlCameraSent
 	int followMode;					///< CameraFollowMode of the lock in force
 	UnsignedInt followObjectId;		///< the locked unit, 0 for none
+	UnsignedInt followContainerId;	///< the container of the locked unit the camera shows instead, 0 while the unit is outside
 	int followEnded;				///< CameraFollowEnd of a reader lock that ended since the last LocalApiControlCameraSent
 	UnsignedInt followEndedObjectId;
 	Bool transitionActive;
 
 	LocalApiCameraReport()
-		: userInputCount(0), changeSource(0), followMode(0), followObjectId(0), followEnded(0), followEndedObjectId(0), transitionActive(FALSE)
+		: userInputCount(0), changeSource(0), followMode(0), followObjectId(0), followContainerId(0), followEnded(0), followEndedObjectId(0), transitionActive(FALSE)
 	{
 	}
 };

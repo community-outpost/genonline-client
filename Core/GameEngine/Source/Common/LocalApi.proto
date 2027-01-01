@@ -175,6 +175,7 @@ message Camera
 	CameraFollowEnd follow_ended = 22;		// set only on the frame that reports the end of a lock a reader command created
 	uint32 follow_ended_object_id = 23;		// the unit that lock was on
 	bool transition_active = 24;			// a camera transition started by a reader command is still running
+	uint32 follow_container_id = 25;		// the outermost container the locked unit is inside, which the camera follows until the unit leaves it, 0 while the unit is outside
 }
 
 enum CameraChangeSource
@@ -1133,6 +1134,7 @@ message CameraState
 	CameraFollowMode follow_mode = 6;
 	uint32 follow_object_id = 7;
 	bool transition_active = 8;
+	uint32 follow_container_id = 9;	// as in Camera
 }
 
 // Replay playback only. Pausing and speed never reach the simulation: the replay is deterministic whatever the pace.

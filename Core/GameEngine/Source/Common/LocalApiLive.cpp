@@ -1198,7 +1198,7 @@ namespace
 			"frame.sequence", "frame.timestamp", "multi_reader", "chat.send",
 			"request.catalog", "request.object", "request.objects", "request.player", "request.map", "request.resync", "request.feed_config",
 			"map.minimap_rgba", "event.object_ids", "event.kill_detail", "feed.per_reader",
-			"camera.control", "camera.follow", "camera.source", "replay.control", "observe.player", "view_stats", "interest_map", "status.not_allowed", "lobby.control", "access_state"
+			"camera.control", "camera.follow", "camera.follow_container", "camera.source", "replay.control", "observe.player", "view_stats", "interest_map", "status.not_allowed", "lobby.control", "access_state"
 		};
 
 		localapi::Hello& hello = helloMessage();
@@ -4601,7 +4601,7 @@ void LocalApiLiveCamera()
 	static UnsignedInt s_sentSerial = 0;
 	static ULONGLONG s_lastMicros = 0;
 	static Real s_last[14];
-	static UnsignedInt s_lastExtra[4];
+	static UnsignedInt s_lastExtra[5];
 
 	LocalApiSink* sink = LocalApiReadersGetSink();
 	if (sink == NULL || TheTacticalView == NULL || TheGameLogic == NULL || TheRadar == NULL)
@@ -4669,11 +4669,12 @@ void LocalApiLiveCamera()
 		const Bool sameMatch = s_hasSent && s_sentSerial == s_matchSerial;
 		if (!sameMatch || !fresh.empty() || micros - s_lastMicros >= kMinIntervalMicros)
 		{
-			UnsignedInt extra[4];
+			UnsignedInt extra[5];
 			extra[0] = report.userInputCount;
 			extra[1] = report.followObjectId;
 			extra[2] = (UnsignedInt)report.followMode;
 			extra[3] = report.transitionActive ? 1u : 0u;
+			extra[4] = report.followContainerId;
 
 			Bool changed = !sameMatch || report.followEnded != localapi::CAMERA_FOLLOW_END_NONE;
 			for (Int i = 0; i < 14 && !changed; ++i)
@@ -4683,7 +4684,7 @@ void LocalApiLiveCamera()
 					changed = TRUE;
 				}
 			}
-			for (Int i = 0; i < 4 && !changed; ++i)
+			for (Int i = 0; i < 5 && !changed; ++i)
 			{
 				if (extra[i] != s_lastExtra[i])
 				{
@@ -4718,6 +4719,7 @@ void LocalApiLiveCamera()
 				message.set_user_input_count(report.userInputCount);
 				message.set_follow_mode((localapi::CameraFollowMode)report.followMode);
 				message.set_follow_object_id(report.followObjectId);
+				message.set_follow_container_id(report.followContainerId);
 				message.set_follow_ended((localapi::CameraFollowEnd)report.followEnded);
 				message.set_follow_ended_object_id(report.followEndedObjectId);
 				message.set_transition_active(report.transitionActive != FALSE);
