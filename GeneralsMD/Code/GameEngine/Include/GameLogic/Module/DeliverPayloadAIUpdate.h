@@ -349,6 +349,9 @@ protected:
 
 	virtual AIStateMachine* makeStateMachine() override;
 	virtual Bool isAllowedToRespondToAiCommands(const AICommandParms* parms) const override;
+#if defined(GENONLINE)
+	virtual Bool isAllowedToAdjustDestination() const override;
+#endif
 
 	DeliverPayloadStateMachine*		m_deliverPayloadStateMachine;	///< Controls my special logic
 	Coord3D												m_targetPos;									///< Where I plan to deliver my little friends, if obj is null

@@ -158,6 +158,20 @@ Bool DeliverPayloadAIUpdate::isAllowedToRespondToAiCommands(const AICommandParms
 	return AIUpdateInterface::isAllowedToRespondToAiCommands(parms);
 }
 
+#if defined(GENONLINE)
+//-------------------------------------------------------------------------------------------------
+// GenOnline @bugfix arcticdolphin 01/01/2027 A delivery flies over its exact target, because a destination moved away from hovering aircraft drops the payload beside it.
+Bool DeliverPayloadAIUpdate::isAllowedToAdjustDestination() const
+{
+	if (isDeliveringPayload())
+	{
+		return false;
+	}
+
+	return AIUpdateInterface::isAllowedToAdjustDestination();
+}
+#endif
+
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime DeliverPayloadAIUpdate::update()
 {
