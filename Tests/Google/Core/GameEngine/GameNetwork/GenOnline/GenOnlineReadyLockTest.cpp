@@ -32,6 +32,23 @@ TEST(GenOnlineReadyLock, SecondsRoundUp)
 	EXPECT_EQ(GenOnlineReadyLockSeconds(3000), 3);
 }
 
+TEST(GenOnlineReadyLock, ShownStateTellsTheCountdownFromTheUnlockedFields)
+{
+	EXPECT_EQ(GenOnlineReadyLockShown(false, -1), 0);
+	EXPECT_EQ(GenOnlineReadyLockShown(false, 2000), 0);
+	EXPECT_EQ(GenOnlineReadyLockShown(true, 0), 0);
+	EXPECT_EQ(GenOnlineReadyLockShown(true, 2001), 3);
+	EXPECT_EQ(GenOnlineReadyLockShown(true, -1), -1);
+}
+
+TEST(GenOnlineReadyLock, StartTimerLocksForTheAnnouncedSeconds)
+{
+	EXPECT_EQ(GenOnlineStartTimerLockMs(1), 2500);
+	EXPECT_EQ(GenOnlineStartTimerLockMs(5), 6500);
+	EXPECT_EQ(GenOnlineStartTimerLockMs(-7), 1500);
+	EXPECT_EQ(GenOnlineStartTimerLockMs(2147483647), 61500);
+}
+
 TEST(GenOnlineReadyLock, OnlyTheExactMarkerStandsForTheHostStartNotice)
 {
 	EXPECT_TRUE(GenOnlineIsHostWantsToStartMarker(GenOnlineHostWantsToStartMarker()));

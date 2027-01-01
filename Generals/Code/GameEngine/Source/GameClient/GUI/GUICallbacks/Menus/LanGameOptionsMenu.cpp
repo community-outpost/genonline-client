@@ -1385,18 +1385,17 @@ void LanGameOptionsMenuShutdown( WindowLayout *layout, void *userData )
 void LanGameOptionsMenuUpdate( WindowLayout * layout, void *userData)
 {
 #if defined(GENONLINE)
-	// GenOnline @feature arcticdolphin 20/12/2026 The slot list is drawn again when the seconds of the ready lock change, so the label counts down and the fields unlock.
-	static Int s_shownLockSeconds = 0;
+	// GenOnline @feature arcticdolphin 20/12/2026 The slot list is drawn again when the ready lock changes, so the label counts down and the fields lock for the start countdown and unlock after it.
+	static Int s_shownLock = 0;
 	LANGameInfo *lockGame = TheLAN != nullptr ? TheLAN->GetMyGame() : nullptr;
-	Int lockSeconds = 0;
+	Int lockShown = 0;
 	if (lockGame != nullptr && lockGame->isInGame() && !lockGame->amIHost())
 	{
-		const Int lockMs = GenOnlineReadyFieldLockMs(lockGame);
-		lockSeconds = localSlotAccepted(lockGame) && lockMs > 0 ? GenOnlineReadyLockSeconds(lockMs) : 0;
+		lockShown = GenOnlineReadyLockShown(localSlotAccepted(lockGame), GenOnlineReadyFieldLockMs(lockGame));
 	}
-	if (lockSeconds != s_shownLockSeconds)
+	if (lockShown != s_shownLock)
 	{
-		s_shownLockSeconds = lockSeconds;
+		s_shownLock = lockShown;
 		lanUpdateSlotList();
 	}
 	if (GenOnlineStartingCashLeft(comboBoxStartingCash, s_startingCashFocused))
