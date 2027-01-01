@@ -1336,6 +1336,10 @@ void updateGameOptions()
 			LanPositionStartSpots();
 		GadgetStaticTextSetText(textEntryMapDisplay, mapDisplayName);
 
+#if defined(GENONLINE)
+		// GenOnline @bugfix arcticdolphin 01/01/2027 Setting the check box counts as a click, which takes the ready state of every player, so it is only set when the value changed.
+		if ( ( GadgetCheckBoxIsChecked( checkboxLimitSuperweapons ) != FALSE ) != ( theGame->getSuperweaponRestriction() != 0 ) )
+#endif
     GadgetCheckBoxSetChecked( checkboxLimitSuperweapons, theGame->getSuperweaponRestriction() != 0 );
 #if defined(GENONLINE)
 		if ( TheWindowManager->winGetFocus() != GadgetComboBoxGetEditBox(comboBoxStartingCash) )
