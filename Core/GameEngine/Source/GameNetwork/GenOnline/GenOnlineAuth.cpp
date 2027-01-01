@@ -754,7 +754,7 @@ void GenOnlineAuthInterface::BeginLoginOnSelectedRoute()
 			}
 			if (result.outcome == GenOnlineSignIn::Outcome::Succeeded)
 			{
-				CompleteSignIn(result.tokens, loginAttempt);
+				CompleteSignIn(result.tokens, ETokenSource::Refresh, loginAttempt);
 				return;
 			}
 			if (result.outcome == GenOnlineSignIn::Outcome::InvalidGrant)
@@ -819,7 +819,7 @@ void GenOnlineAuthInterface::StartDeviceSignIn(int loginAttempt)
 			switch (result.outcome)
 			{
 			case GenOnlineSignIn::Outcome::Succeeded:
-				CompleteSignIn(result.tokens, loginAttempt);
+				CompleteSignIn(result.tokens, ETokenSource::Interactive, loginAttempt);
 				return;
 			case GenOnlineSignIn::Outcome::Denied:
 				FailLogin(L"The sign-in was declined on the other device.");
@@ -864,7 +864,7 @@ void GenOnlineAuthInterface::StartBrowserSignIn(int loginAttempt, bool promptLog
 			}
 			if (result.outcome == GenOnlineSignIn::Outcome::Succeeded)
 			{
-				CompleteSignIn(result.tokens, loginAttempt);
+				CompleteSignIn(result.tokens, ETokenSource::Interactive, loginAttempt);
 				return;
 			}
 			if (result.outcome == GenOnlineSignIn::Outcome::Cancelled)
@@ -886,9 +886,9 @@ static OnlineBanDetails BanDetailsFromError(const GenOnlineRealtime::ApiErrorInf
 	return ban;
 }
 
-void GenOnlineAuthInterface::CompleteSignIn(const GenOnlineRealtime::TokenResponse& tokens, int loginAttempt)
+void GenOnlineAuthInterface::CompleteSignIn(const GenOnlineRealtime::TokenResponse& tokens, ETokenSource source, int loginAttempt)
 {
-	ApplyTokens(tokens);
+	ApplyTokens(tokens, source);
 	m_loginStage = ELoginStage::Finishing;
 	RegisterSession([this, loginAttempt](int statusCode, const std::string& strBody)
 		{
@@ -950,7 +950,7 @@ void GenOnlineAuthInterface::CompleteSignIn(const GenOnlineRealtime::TokenRespon
 		});
 }
 
-void GenOnlineAuthInterface::ApplyTokens(const GenOnlineRealtime::TokenResponse& tokens)
+void GenOnlineAuthInterface::ApplyTokens(const GenOnlineRealtime::TokenResponse& tokens, ETokenSource source)
 {
 	m_strToken = tokens.access_token;
 	m_strRefreshToken = tokens.refresh_token;
@@ -959,10 +959,10 @@ void GenOnlineAuthInterface::ApplyTokens(const GenOnlineRealtime::TokenResponse&
 	{
 		GenOnlineBotRunner::SaveRefreshToken(m_strRefreshToken);
 	}
-	else
+	else if (source == ETokenSource::Refresh)
 	{
 		// The service has already spent the previous refresh token, so a renewed login that is not saved makes the next start sign in again.
-		// A new account is saved once the session names its user.
+		// An interactive sign-in can be another user than the selected account, so RememberSignedInAccount saves it once the session names its user.
 		if (GenOnlineAccounts::SavedAccount* account = GenOnlineAccounts::Find(m_accounts, m_selectedAccountId))
 		{
 			account->refreshToken = m_strRefreshToken;
@@ -1058,7 +1058,7 @@ void GenOnlineAuthInterface::RefreshTokens(std::function<void(bool bRefreshed)> 
 			bool bRefreshed = false;
 			if (result.outcome == GenOnlineSignIn::Outcome::Succeeded)
 			{
-				ApplyTokens(result.tokens);
+				ApplyTokens(result.tokens, ETokenSource::Refresh);
 				bRefreshed = true;
 				NetworkLog(ELogVerbosity::LOG_RELEASE, "[AUTH]: Token refreshed");
 				RefreshOwnChatMute();

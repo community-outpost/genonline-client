@@ -165,8 +165,14 @@ private:
 	void StartInteractiveSignIn(int loginAttempt, bool promptLogin);
 	void StartBrowserSignIn(int loginAttempt, bool promptLogin);
 	void StartDeviceSignIn(int loginAttempt);
-	void CompleteSignIn(const GenOnlineRealtime::TokenResponse& tokens, int loginAttempt);
-	void ApplyTokens(const GenOnlineRealtime::TokenResponse& tokens);
+	// Where a set of tokens comes from. Only a refresh is known to belong to the user of the selected account.
+	enum class ETokenSource
+	{
+		Refresh,
+		Interactive
+	};
+	void CompleteSignIn(const GenOnlineRealtime::TokenResponse& tokens, ETokenSource source, int loginAttempt);
+	void ApplyTokens(const GenOnlineRealtime::TokenResponse& tokens, ETokenSource source);
 	void RegisterSession(std::function<void(int statusCode, const std::string& strBody)> fnDone);
 	void SendSessionRegistration(std::function<void(int statusCode, const std::string& strBody)> fnDone);
 	void RefreshTokens(std::function<void(bool bRefreshed)> fnDone);
