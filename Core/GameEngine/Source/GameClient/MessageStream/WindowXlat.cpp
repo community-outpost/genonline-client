@@ -176,7 +176,7 @@ static Bool takePingWheelClick( const GameMessage *msg )
 	{
 		case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN:
 		case GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK:
-			s_pingWheelClickHeld = TheInGameUI != nullptr && TheInGameUI->isPingWheelVisible();
+			s_pingWheelClickHeld = TheInGameUI != nullptr && TheInGameUI->getInputEnabled() && TheInGameUI->isPingWheelVisible();
 			if( s_pingWheelClickHeld )
 				GenOnlineClickPingWheel( msg->getArgument( 0 )->pixel );
 			return s_pingWheelClickHeld;

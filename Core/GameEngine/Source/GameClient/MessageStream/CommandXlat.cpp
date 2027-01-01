@@ -1164,7 +1164,7 @@ static void restoreCapsLock()
 	SendInput(2, press, sizeof(INPUT));
 }
 
-// The injected press goes to the window in front, so a missed key up is only undone while the game is active.
+// The injected press goes to the window in front and comes back only while input is enabled, so a missed key up waits for both.
 static void noteCapsLock()
 {
 	if (isRestoringCapsLock() || (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0)
@@ -1177,7 +1177,7 @@ static void noteCapsLock()
 	{
 		if (s_capsUpFrames < CAPS_LOCK_MISSED_UP_FRAMES)
 			++s_capsUpFrames;
-		else if (TheGameEngine != nullptr && TheGameEngine->isActive())
+		else if (TheGameEngine != nullptr && TheGameEngine->isActive() && TheInGameUI->getInputEnabled())
 			restoreCapsLock();
 		return;
 	}
