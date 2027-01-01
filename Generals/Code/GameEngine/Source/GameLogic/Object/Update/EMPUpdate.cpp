@@ -154,7 +154,12 @@ UpdateSleepTime EMPUpdate::update()
 	{
 		RGBColor end = data->m_endColor;
 		saturateRGB( end, 5 );
+#if defined(GENONLINE)
+		// GenOnline @bugfix Ronin 30/12/2026 The fade length is in logic frames and the flash takes base frames.
+		dr->colorFlash( &end, 0, ConvertFramesToBaseFrames( m_tintEnvFadeFrames ), ~0u );
+#else
 		dr->colorFlash( &end, 0, m_tintEnvFadeFrames, ~0u );
+#endif
 		doDisableAttack();
 	}
 

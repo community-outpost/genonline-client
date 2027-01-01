@@ -5795,7 +5795,12 @@ void TintEnvelope::setDecayFrames( UnsignedInt frames )
 void TintEnvelope::update()
 {
 	// TheSuperHackers @tweak The tint time step is now decoupled from the render update.
+#if defined(GENONLINE)
+	// GenOnline @bugfix Ronin 30/12/2026 The attack, decay and sustain lengths are in base frames.
+	const Real timeScale = TheFramePacer->getActualLogicTimeScaleOverFpsRatio() / (Real)LOGICFRAMES_PER_BASEFRAME;
+#else
 	const Real timeScale = TheFramePacer->getActualLogicTimeScaleOverFpsRatio();
+#endif
 
 	switch ( m_envState )
 	{
