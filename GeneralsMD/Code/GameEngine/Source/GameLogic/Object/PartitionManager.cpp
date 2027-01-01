@@ -4865,8 +4865,22 @@ void PartitionManager::xfer( Xfer *xfer )
 	Int totalCellCount = m_totalCellCount;
 	xfer->xferInt( &totalCellCount );
 
-	// total cell count better match what we have allocated for cells in the partition manager
+#if defined(GENONLINE)
+	// GenOnline @bugfix Ronin 30/12/2026 Zero Hour 1.04 gives a map that is a whole number of cells wide or high one more column or row, so its saves are read with that grid.
+	Int savedCellCountX = m_cellCountX;
+	Int savedCellCountY = m_cellCountY;
 	if( totalCellCount != m_totalCellCount )
+	{
+		savedCellCountX = REAL_TO_INT_FLOOR( m_worldExtents.width() * m_cellSizeInv ) + 1;
+		savedCellCountY = REAL_TO_INT_FLOOR( m_worldExtents.height() * m_cellSizeInv ) + 1;
+	}
+	const Int expectedCellCount = savedCellCountX * savedCellCountY;
+#else
+	const Int expectedCellCount = m_totalCellCount;
+#endif
+
+	// total cell count better match what we have allocated for cells in the partition manager
+	if( totalCellCount != expectedCellCount )
 	{
 
 		DEBUG_CRASH(( "Partition total cell count mismatch %d, should be %d",
@@ -4877,11 +4891,21 @@ void PartitionManager::xfer( Xfer *xfer )
 
 	// xfer each cell information
 	PartitionCell *cell;
+#if defined(GENONLINE)
+	// The saved cells beyond the edge of this grid go here, and it is static because GameState visits every loaded cell again after the load.
+	static PartitionCell cellBeyondEdge;
+#endif
 	for( Int i = 0; i < totalCellCount; ++i )
 	{
 
 		// get this partition cell
+#if defined(GENONLINE)
+		cell = getCellAt( i % savedCellCountX, i / savedCellCountX );
+		if( cell == nullptr )
+			cell = &cellBeyondEdge;
+#else
 		cell = &m_cells[ i ];
+#endif
 
 		// xfer the data for this cell
 		xfer->xferSnapshot( cell );
