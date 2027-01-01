@@ -84,6 +84,10 @@
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
 #include <bx/math.h>
+#if defined(_M_X64) || defined(__SSE2__) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#define BGFX_BACKEND_SSE2 1
+#include <emmintrin.h>
+#endif
 #include <bx/file.h>
 #include <bx/error.h>
 #include <bimg/bimg.h>
@@ -345,7 +349,7 @@ BgfxFrame      g_frame;
 BgfxStats      g_stats;
 BgfxCaches     g_caches;
 // Asset-ingress resource side-table. id 0 is reserved invalid.
-BgfxResourceRegistry g_resourceRegistry = { {}, 1 };
+BgfxResourceRegistry g_resourceRegistry = { {}, 1, {} };
 
 // Defined in BgfxBackendTextures.cpp.
 bgfx::TextureFormat::Enum TranslateWW3DFormat(WW3DFormat fmt);
@@ -5453,6 +5457,7 @@ void BgfxBackend::Shutdown()
             }
             delete[] entry.cpuData;
         }
+        std::memset(g_resourceRegistry.slots, 0, sizeof(g_resourceRegistry.slots));
         g_resourceRegistry.table.clear();
         // TheSuperHackers @bugfix bobtista 02/06/2026 bgfx releases native GPU resources
         // lazily across its frame-latency window, so a single bgfx::frame() after queuing
@@ -7482,6 +7487,22 @@ static void LogBgfxBufferUpdate(const char *kind,
     }
 }
 
+static BgfxResourceEntry * FindResourceEntry(uint32_t id)
+{
+    BgfxResourceEntry *& slot = g_resourceRegistry.slots[id % BgfxResourceRegistry::kSlotCount];
+    if (slot != nullptr && slot->id == id)
+    {
+        return slot;
+    }
+    auto it = g_resourceRegistry.table.find(id);
+    if (it == g_resourceRegistry.table.end())
+    {
+        return nullptr;
+    }
+    slot = &it->second;
+    return slot;
+}
+
 // TheSuperHackers @refactor bobtista 11/04/2026 Dynamic buffer
 // ensure helpers. Return the cached dynamic VB / IB handle for the given
 // engine buffer, creating it sized to the full capacity on first sight.
@@ -7494,12 +7515,12 @@ BgfxResourceEntry * FindVertexBufferResourceEntry(const VertexBufferClass * vb)
     {
         return nullptr;
     }
-    auto it = g_resourceRegistry.table.find(vb->Get_Backend_Resource().id);
-    if (it == g_resourceRegistry.table.end())
+    BgfxResourceEntry * found = FindResourceEntry(vb->Get_Backend_Resource().id);
+    if (found == nullptr)
     {
         return nullptr;
     }
-    BgfxResourceEntry & entry = it->second;
+    BgfxResourceEntry & entry = *found;
     if (entry.kind != BGFX_RR_KIND_VB || entry.owner != vb)
     {
         return nullptr;
@@ -7513,12 +7534,12 @@ BgfxResourceEntry * FindIndexBufferResourceEntry(const IndexBufferClass * ib)
     {
         return nullptr;
     }
-    auto it = g_resourceRegistry.table.find(ib->Get_Backend_Resource().id);
-    if (it == g_resourceRegistry.table.end())
+    BgfxResourceEntry * found = FindResourceEntry(ib->Get_Backend_Resource().id);
+    if (found == nullptr)
     {
         return nullptr;
     }
-    BgfxResourceEntry & entry = it->second;
+    BgfxResourceEntry & entry = *found;
     if (entry.kind != BGFX_RR_KIND_IB || entry.owner != ib)
     {
         return nullptr;
@@ -10088,6 +10109,46 @@ struct FrameConstUniformGuard
     uint8_t value[512]; // fits the packed material block (MU_COUNT vec4s) and the cascade matrices
 };
 
+// GenOnline @performance bobtista 29/12/2026 MSVC expands memcmp to a four byte loop here, and the material block is compared on every draw.
+static bool UniformBytesEqual(const uint8_t * a, const uint8_t * b, unsigned sizeBytes)
+{
+#if defined(BGFX_BACKEND_SSE2)
+    while (sizeBytes >= 16)
+    {
+        const __m128i va = _mm_loadu_si128(reinterpret_cast<const __m128i *>(a));
+        const __m128i vb = _mm_loadu_si128(reinterpret_cast<const __m128i *>(b));
+        if (_mm_movemask_epi8(_mm_cmpeq_epi8(va, vb)) != 0xFFFF)
+        {
+            return false;
+        }
+        a += 16;
+        b += 16;
+        sizeBytes -= 16;
+    }
+    if (sizeBytes == 0)
+    {
+        return true;
+    }
+#endif
+    return std::memcmp(a, b, sizeBytes) == 0;
+}
+
+// GenOnline @performance bobtista 29/12/2026 The kill switch is read only here, because a guard that records nothing never matches. Inlining this would put the static initializer check back on every call.
+static BX_NO_INLINE void RecordFrameConstUniform(FrameConstUniformGuard & guard,
+                                                 bgfx::ViewId view,
+                                                 const void * data,
+                                                 unsigned sizeBytes)
+{
+    if (UniformFrequencySplitDisabled() || sizeBytes > sizeof(guard.value))
+    {
+        return;
+    }
+    guard.frameIndex = g_stats.frameIndex;
+    guard.viewId = static_cast<uint16_t>(view);
+    guard.sizeBytes = static_cast<uint16_t>(sizeBytes);
+    std::memcpy(guard.value, data, sizeBytes);
+}
+
 static bool ShouldUploadFrameConstUniform(FrameConstUniformGuard & guard,
                                           bgfx::ViewId view,
                                           const void * data,
@@ -10098,21 +10159,14 @@ static bool ShouldUploadFrameConstUniform(FrameConstUniformGuard & guard,
     {
         return false;
     }
-    if (UniformFrequencySplitDisabled() || sizeBytes > sizeof(guard.value))
-    {
-        return true;
-    }
     if (guard.frameIndex == g_stats.frameIndex
         && guard.viewId == static_cast<uint16_t>(view)
         && guard.sizeBytes == sizeBytes
-        && std::memcmp(guard.value, data, sizeBytes) == 0)
+        && UniformBytesEqual(guard.value, static_cast<const uint8_t *>(data), sizeBytes))
     {
         return false;
     }
-    guard.frameIndex = g_stats.frameIndex;
-    guard.viewId = static_cast<uint16_t>(view);
-    guard.sizeBytes = static_cast<uint16_t>(sizeBytes);
-    std::memcpy(guard.value, data, sizeBytes);
+    RecordFrameConstUniform(guard, view, data, sizeBytes);
     return true;
 }
 
@@ -15251,7 +15305,9 @@ RenderResource RegisterResourceEntry(const BgfxResourceEntry & entry)
 {
     RenderResource rr;
     rr.id = AllocResourceId();
-    g_resourceRegistry.table[rr.id] = entry;
+    BgfxResourceEntry & stored = g_resourceRegistry.table[rr.id];
+    stored = entry;
+    stored.id = rr.id;
     return rr;
 }
 
@@ -15514,6 +15570,11 @@ void BgfxBackend::Destroy_Resource(RenderResource h)
     }
 
     delete[] entry.cpuData;
+    BgfxResourceEntry *& slot = g_resourceRegistry.slots[h.id % BgfxResourceRegistry::kSlotCount];
+    if (slot == &entry)
+    {
+        slot = nullptr;
+    }
     g_resourceRegistry.table.erase(it);
 }
 
