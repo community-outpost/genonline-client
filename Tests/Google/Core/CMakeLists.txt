@@ -18,6 +18,7 @@ set(COREI_GOOGLETEST_SRC
     GameEngine/GameClient/GenOnlineLobbyRoomTest.cpp
     GameEngine/GameClient/GenOnlineLobbyDockTest.cpp
     GameEngine/GameClient/GenOnlineMapCacheJsonTest.cpp
+    GameEngine/GameClient/GenOnlineModalOrderTest.cpp
     GameEngine/GameClient/GenOnlineMotdImagesTest.cpp
     GameEngine/GameClient/GenOnlineMotdTest.cpp
     GameEngine/GameClient/GenOnlineRankProgressTest.cpp
