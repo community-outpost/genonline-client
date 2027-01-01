@@ -76,6 +76,9 @@
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
+#if defined(GENONLINE)
+#include "GameLogic/GenOnlinePartitionContactList.h"
+#endif
 
 #include "GameClient/Line2D.h"
 #include "GameClient/ControlBar.h"
@@ -958,6 +961,7 @@ PartitionManager *ThePartitionManager = nullptr;  ///< the object manager single
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 
+#if !defined(GENONLINE)	// GenOnline @performance Ronin 01/01/2027 GenOnlinePartitionContactList.h holds the contact list of the GenOnline build.
 class PartitionContactListNode : public MemoryPoolObject
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(PartitionContactListNode, "PartitionContactListNode" )
@@ -1031,6 +1035,7 @@ public:
 	void removeSpecificPartitionData(PartitionData* data);
 
 };
+#endif
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
@@ -1998,6 +2003,9 @@ void PartitionData::addPossibleCollisions(PartitionContactList *ctList)
 
 	//DEBUG_LOG(("adding possible collision for %s",getObject()->getTemplate()->getName().str()));
 
+#if defined(GENONLINE)
+	const UnsignedInt pass = ctList->beginPass(this);
+#endif
 	CellAndObjectIntersection *myCoi = m_coiArray;
 	for (Int i = m_coiInUseCount; i > 0; --i, ++myCoi)
 	{
@@ -2008,8 +2016,14 @@ void PartitionData::addPossibleCollisions(PartitionContactList *ctList)
 		for (CellAndObjectIntersection *coi = cell->getFirstCoiInCell(); coi; coi = coi->getNextCoi())
 		{
 			PartitionData *that = coi->getModule();
+#if defined(GENONLINE)
+			if (that->m_contactPass != pass)
+			{
+				that->m_contactPass = pass;
+#else
 			if (this != that)
 			{
+#endif
 				ctList->addToContactList(this, that);
 			}
 		}
@@ -2419,6 +2433,7 @@ void PartitionData::detachFromGhostObject()
 }
 
 //-----------------------------------------------------------------------------
+#if !defined(GENONLINE)
 inline UnsignedInt hash2ints(Int a, Int b)
 {
 	// do it this way so that [a,b] always hashes to the same value as [b,a].
@@ -2555,12 +2570,20 @@ void PartitionContactList::resetContactList()
 	memset(m_contactHash, 0, sizeof(m_contactHash));
 	m_contactList = nullptr;
 }
+#endif
 
 //-----------------------------------------------------------------------------
 void PartitionContactList::processContactList()
 {
+#if defined(GENONLINE)
+	// GenOnline @performance Ronin 01/01/2027 The newest pair comes first, as in the retail list, so logic stays CRC identical.
+	for (size_t i = s_contacts.size(); i > 0; --i)
+	{
+		PartitionContact* cd = &s_contacts[i - 1];
+#else
 	for (PartitionContactListNode* cd = m_contactList; cd; cd = cd->m_next)
 	{
+#endif
 		if (cd->m_obj == nullptr || cd->m_other == nullptr)
 			continue;
 
