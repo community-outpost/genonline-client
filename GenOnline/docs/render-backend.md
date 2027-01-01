@@ -6,18 +6,19 @@ linked into the game turns them into Direct3D 9Ex calls. The layer is based on [
 
 ## Settings
 
-Both keys live in the `render` object of `%LOCALAPPDATA%\genonline\settings.client.json`, next to `limit_framerate`,
-`fps_limit` and `adaptive_quality`. `backend` is read once at startup, so a change needs a restart. The Display mode of the
-Options menu writes `fullscreen_mode` and `display.windowed` and switches the running game between fullscreen, windowed
+The keys live in the `render` object of `%LOCALAPPDATA%\genonline\settings.client.json`, next to `limit_framerate`,
+`fps_limit` and `adaptive_quality`. `backend` is read once at startup, so a change needs a restart. The Display mode and Aspect ratio of the
+Options menu write `fullscreen_mode`, `borderless_aspect` and `display.windowed` and switch the running game between fullscreen, windowed
 and borderless windowed without a restart.
 
 | Key | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `render.backend` | `"d3d9ex"`, `"d3d8"`, `"bgfx"` | `"d3d9ex"` | `d3d9ex` uses the linked translation layer. `d3d8` loads the system `d3d8.dll` as the retail game does. `bgfx` uses the bgfx renderer of a bgfx build. |
 | `render.fullscreen_mode` | `"borderless"`, `"exclusive"` | `"borderless"` | `borderless` shows fullscreen as a borderless window over the monitor. `exclusive` switches the display mode. Only the `d3d9ex` backend has borderless, the `d3d8` backend always runs exclusive fullscreen. |
+| `render.borderless_aspect` | `"desktop"`, `"4:3"`, `"16:9"`, `"16:10"`, `"21:9"` | `"desktop"` | `desktop` fills the desktop at its native resolution. Other aspect ratios render at the largest native-pixel resolution of that shape that fits the desktop and pillarbox or letterbox it centered with black bars. |
 
 An unknown value falls back to the default and the next save writes the default back. Windowed mode (`-win`) is not affected
-by `fullscreen_mode`.
+by `fullscreen_mode` or `borderless_aspect`.
 
 Every build knows every `backend` value, but a build runs only the backends it has. The Direct3D builds have `d3d9ex` and
 `d3d8`, a bgfx build has `bgfx`. A build without the stored backend runs its own (`d3d9ex` in a Direct3D build, `bgfx` in a
@@ -40,7 +41,8 @@ from a `-settings` overlay and never saved.
 {
   "render": {
     "backend": "d3d9ex",
-    "fullscreen_mode": "borderless"
+    "fullscreen_mode": "borderless",
+    "borderless_aspect": "desktop"
   }
 }
 ```
@@ -48,11 +50,11 @@ from a `-settings` overlay and never saved.
 ## Borderless fullscreen
 
 - The window covers the monitor it is on and the display mode does not change, so alt tab does not lose the device.
-- The swap chain uses the flip model (`D3DSWAPEFFECT_FLIPEX`) with two back buffers and one queued frame.
+- The swap chain uses the flip model (`D3DSWAPEFFECT_FLIPEX`) at the desktop resolution with two back buffers and one queued frame.
 - A window that is minimized, or without focus for a second, presents through a composed swap chain instead, so a
   variable refresh rate monitor does not run the desktop at the frame rate of the game. Focus brings the flip model back.
-- A game resolution below the monitor resolution is stretched to the monitor, and mouse input maps back to game pixels.
-- The flip model has no multisampling, so anti aliasing reads back as off in borderless fullscreen.
+- When `borderless_aspect` differs from the desktop aspect ratio (for example `16:9` on a `32:9` display), the game renders at the largest native-pixel resolution of that aspect ratio (`3840×2160` on `7680×2160`) into an offscreen target and blits it centered onto the swap chain with black pillarbox or letterbox bars. Mouse coordinates and cursor capture map strictly to the active centered viewport.
+- Multisampling (`AntiAliasing`) renders into a multisampled offscreen target and resolves before presenting, and brightness gamma applies only to the active game viewport so pillarbox/letterbox bars remain pure black.
 
 ## Translation layer notes
 
