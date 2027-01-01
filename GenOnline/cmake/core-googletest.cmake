@@ -1,6 +1,7 @@
 # Generals Online part of Tests/Google/Core/CMakeLists.txt, included after its source list.
 
 list(APPEND COREI_GOOGLETEST_SRC
+    GameEngine/GameClient/GenOnlineModalOrderTest.cpp
     GameEngine/GameLogic/PathfindOpenHeapTest.cpp
     GameEngine/GameLogic/PathfindZoneRelabelTest.cpp
     GameEngine/GameNetwork/GenOnline/GenOnlineAccountsTest.cpp
