@@ -6039,7 +6039,6 @@ void InGameUI::drawPings()
 			continue;
 
 		const Real elapsedFrames = (Real)(now - ping->m_startFrame);
-		// fade out over the last second of the lifetime or of the time in view, whichever ends first
 		const UnsignedInt lifeLeft = ping->m_expireFrame > now ? ping->m_expireFrame - now : 0;
 		const UnsignedInt viewLeft = PING_FRAMES_IN_VIEW > ping->m_seenFrames ? PING_FRAMES_IN_VIEW - ping->m_seenFrames : 0;
 		const UnsignedInt framesLeft = lifeLeft < viewLeft ? lifeLeft : viewLeft;
