@@ -621,13 +621,13 @@ void showSignInStage(ELoginStage stage, Bool deviceCode)
 		GadgetStaticTextSetText(s_dialog.status, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInContinueInBrowser", L"Continue in your web browser"));
 		GadgetStaticTextSetText(s_dialog.message, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInBrowserHint",
 			L"Sign in on the page that opened in your browser. If it does not load, sign in on another device instead."));
-		GadgetButtonSetText(s_dialog.signInBrowser, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInOpenAgain", L"Open the page again"));
-		GadgetButtonSetText(s_dialog.signInDevice, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInOnAnotherDevice", L"Sign in on another device"));
+		GadgetButtonSetText(s_dialog.signInBrowser, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInOpenAgain", L"Reopen page"));
+		GadgetButtonSetText(s_dialog.signInDevice, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInOnAnotherDevice", L"Other device"));
 		showOnly({ s_dialog.message, s_dialog.signInBrowser, s_dialog.signInDevice, s_dialog.connection, s_dialog.cancel });
 		break;
 	case ELoginStage::WaitingForDevice:
 		GadgetStaticTextSetText(s_dialog.status, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInOnAnotherDeviceTitle", L"Sign in on another device"));
-		GadgetButtonSetText(s_dialog.signInBrowser, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInUseBrowser", L"Use the browser here"));
+		GadgetButtonSetText(s_dialog.signInBrowser, TheGameText->FETCH_OR_SUBSTITUTE("GUI:GOSignInUseBrowser", L"Use browser"));
 		if (deviceCode)
 		{
 			showDeviceCode(pAuth);
