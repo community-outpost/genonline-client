@@ -193,7 +193,7 @@ public:
 #if defined(GENONLINE)
 	virtual Bool	loadArchiveFilesFromDirectory(AsciiString dir, AsciiString fileMask, Bool mod = FALSE) = 0;	///< mod mounts the archives at the -mod priority
 
-	virtual void loadMods() = 0;	///< applies data.exclude and mounts the data packs, init() mounts the -mod archives
+	virtual void loadMods() = 0;	///< applies data.exclude, init() mounts the -mod archives and the data packs
 #else
 	virtual Bool	loadArchiveFilesFromDirectory(AsciiString dir, AsciiString fileMask) = 0;
 #endif
@@ -225,7 +225,7 @@ public:
 
 #if defined(GENONLINE)
 	/// Makes the patterns of data.exclude the excluded paths of the file system. They unmount matching game folder BIGs and hide their files.
-	/// loadMods calls it right before it mounts the data packs.
+	/// loadMods calls it after GameData.ini is read.
 	void applyDataExcludes(const std::vector<std::string>& excludes);
 	/// Mounts the data packs in list order, the first one wins. nullptr mounts the baseline pack of the game next to the executable.
 	void mountDataPacks(const std::vector<std::string>* include);
