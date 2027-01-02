@@ -711,6 +711,9 @@ private:
 
 	// modules
 	BehaviorModule**							m_behaviors;	// BehaviorModule, not BehaviorModuleInterface
+#if defined(GENONLINE)
+	std::vector<CollideModuleInterface*>	m_collideModules;	///< the ones of m_behaviors that handle a collision, in the same order
+#endif
 
 	// cache these, for convenience
 	ContainModuleInterface*				m_contain;

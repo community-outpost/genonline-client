@@ -480,6 +480,14 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	const Player* controller = getControllingPlayer();
 	m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
 
+#if defined(GENONLINE)
+	for (BehaviorModule** b = m_behaviors; *b; ++b)
+	{
+		if (CollideModuleInterface* collide = (*b)->getCollide())
+			m_collideModules.push_back(collide);
+	}
+#endif
+
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
 	{
@@ -2513,11 +2521,17 @@ void Object::updateTriggerAreaFlags()
 //-------------------------------------------------------------------------------------------------
 void Object::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
+#if defined(GENONLINE)
+	// GenOnline @performance Ronin 01/01/2027 Only a few modules of an object handle a collision, so a touch does not ask all of them.
+	for (CollideModuleInterface* collide : m_collideModules)
+	{
+#else
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
 		CollideModuleInterface* collide = (*m)->getCollide();
 		if (!collide)
 			continue;
+#endif
 
 		// check each time thru the loop, in case a collide module sets it
 		if( getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) )

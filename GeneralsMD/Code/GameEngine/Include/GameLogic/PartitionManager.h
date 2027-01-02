@@ -402,6 +402,13 @@ private:
 	Bool												m_everSeenByPlayer[MAX_PLAYER_COUNT];		///<whether this object has ever been seen by a given player.
 	const PartitionCell					*m_lastCell;							///< The last cell I thought my center was in.
 
+#if defined(GENONLINE)
+	friend class PartitionContactList;
+	UnsignedInt									m_contactStep = 0;				///< the step of the contact list that m_firstContact belongs to
+	UnsignedInt									m_contactPass = 0;				///< the last search for contacts that found this module
+	Int													m_firstContact = -1;			///< the newest pair of this module in the contact list, -1 if none
+#endif
+
 	/**
 		Given a shape's geometry and size parameters, calculate the maximum number of COIs
 		that the object could possibly occupy.

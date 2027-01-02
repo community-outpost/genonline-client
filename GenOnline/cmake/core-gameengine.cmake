@@ -59,6 +59,7 @@ list(APPEND GAMEENGINE_SRC
     Include/GameClient/GUI/ChatCompletionSets.h
     Include/GameClient/GUI/ChatMentions.h
     Include/GameClient/MapCacheJson.h
+    Include/GameLogic/GenOnlinePartitionContactList.h
     Include/GameLogic/Pathfinder/PathfindOpenHeap.h
     Include/GameLogic/Pathfinder/PathfindZoneRelabel.h
     Include/GameClient/MapPreviewIcons.h
