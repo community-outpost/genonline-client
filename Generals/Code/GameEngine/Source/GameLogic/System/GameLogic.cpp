@@ -111,6 +111,9 @@
 #include "GameNetwork/LANAPICallbacks.h"
 #include "GameNetwork/NetworkInterface.h"
 #if defined(GENONLINE)
+#include "GameNetwork/GenOnline/GenOnlineGameplayFixes.h"
+#endif
+#if defined(GENONLINE)
 #include "GameNetwork/GenOnline/GenOnlineMapArchive.h"
 #endif
 #if defined(GENONLINE)
@@ -434,6 +437,9 @@ void GameLogic::init()
 //-------------------------------------------------------------------------------------------------
 void GameLogic::reset()
 {
+#if defined(GENONLINE)
+	GenOnlineGameplayFixesReset();
+#endif
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
 
@@ -1272,6 +1278,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
+#if defined(GENONLINE)
+	GenOnlineGameplayFixesRefresh();
+#endif
 	checkForDuplicateColors( TheGameInfo );
 
 	Bool isSkirmishOrSkirmishReplay = FALSE;

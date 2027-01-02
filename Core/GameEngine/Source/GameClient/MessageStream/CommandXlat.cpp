@@ -100,6 +100,7 @@
 #if defined(GENONLINE)
 #include "../GenOnlineInit.h"
 #include "GameClient/GenOnlineInGamePanel.h"
+#include "GameNetwork/GenOnline/GenOnlineGameplayFixes.h"
 #include "GameNetwork/Online/IOnlineGameHooks.h"
 #endif
 #include <Utility/erase_adapter.h>
@@ -1083,6 +1084,10 @@ static Bool pingPixelToWorld( const ICoord2D& pixel, Coord3D *world )
 
 static Bool canPing()
 {
+	// GenOnline @feature arcticdolphin 18/12/2026 A match without the ping wheel opens none and sends no ping.
+	if (GenOnlineGameplayFixOriginal(GenOnlineGameplayFix_PingWheel))
+		return FALSE;
+
 	Player *localPlayer = ThePlayerList->getLocalPlayer();
 	return TheGameLogic->isInGame()
 		&& !TheGameLogic->isInShellGame()
